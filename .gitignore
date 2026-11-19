@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Toolkit logs and local work folders
+error.log
+*.log
+backups/
+reports/
+previews/
+
+# Example DDS from another creator's mod (only in the Nahida download)
+Examples/**/*.dds
+
+# Built release files (attach them to a GitHub Release instead)
+*.zip
+
+# OS / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

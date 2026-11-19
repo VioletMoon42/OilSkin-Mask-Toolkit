@@ -1,0 +1,40 @@
+# OilSkin 마스크 툴킷 변경 내역 · Changelog
+
+창 제목과 `Apply_OilSkin_Mod.py --version`에서 지금 쓰는 버전을 확인할 수 있습니다.
+The window title and `Apply_OilSkin_Mod.py --version` show the version in use.
+
+## 3.1.0 · 2026-11-19
+
+### 한국어
+
+- **수정한 INI도 복구됩니다.** 적용한 뒤 INI를 직접 고쳤거나 마스크 DDS가 바뀌었어도 ‘이 INI 복구…’가 툴킷이 넣은 줄만 지웁니다. 직접 고친 내용과 바뀐 DDS는 그대로 두고, 지우기 전 INI는 `.before-oilskin-undo.bak`으로 보관합니다.
+- **부위를 자동으로 고릅니다.** 1번 탭 맨 위의 텍스처 버튼을 누르면 그 텍스처로 그리는 부위가 모두 체크되고(부위 목록은 ‘목록에서 직접 고르기’를 켜면 펼쳐집니다), 마스크 편집기도 그 텍스처로 열립니다. 토글이 많은 모드처럼 부위가 하위 CommandList에 있어도 읽습니다.
+- **하위 CommandList의 부위에도 잔결 노말을 넣습니다.** 노말을 상위 섹션에서 지정하고 부위는 다른 목록에서 그리는 모드를 지원합니다.
+- **부위를 나중에 추가할 수 있습니다.** 이미 광택이 연결된 INI를 열면 연결된 부위에 ‘광택 연결됨’이 표시되고, 다른 부위를 체크하면 같은 마스크로 추가됩니다.
+- **예상하지 못한 오류를 알려 줍니다.** 오류 내용과 기록 파일(`error.log`) 위치를 창으로 보여 줍니다. 문의할 때 이 파일을 보내 주세요.
+- **Python 3.15에서 실행됩니다.** 3.15에서 삭제된 `Path.is_reserved()` 호출을 바꿨습니다.
+- **Pillow·numpy를 대신 설치합니다.** 없으면 처음 열 때 설치할지 묻습니다. Python이 없는 PC를 위한 안내 `RQMT.md`와 `requirements.txt`를 넣었습니다.
+- **중국어 화면을 추가했습니다.** 오른쪽 위 버튼이 한국어 → English → 中文 순서로 바뀝니다. 처음 열 때는 Windows 표시 언어를 따릅니다.
+- **중국어·일본어로 저장된 INI를 읽습니다.** GBK, Big5, Shift-JIS INI의 부위 이름을 읽고, 일부 글자 때문에 적용이 막히던 문제를 고쳤습니다.
+- **잔결 노말을 만들 수 없을 때 체크를 지우지 않습니다.** 고른 부위 모두 원본 노말을 확인할 수 없으면 사유를 창으로 알리고 체크는 그대로 둡니다. ‘광택 + 잔결’이었다면 ‘광택만’으로 바꿔 미리 볼지 묻습니다.
+- **가이드를 3.1 화면으로 다시 만들었습니다.** 중국어 가이드는 중국어 화면으로 찍었고, Python이 없는 PC에서 시작하는 그림 안내(`Docs/Guide/<언어>/00_Start.png`)를 추가했습니다.
+- **마스크 편집기**가 저장하지 않은 작업이 있으면 닫기 전에 묻고, ‘기존 마스크 불러오기…’로 저장한 마스크를 이어서 고칠 수 있습니다.
+
+### English
+
+- **Restore works after you edit the INI.** If the INI or the mask DDS changed after installation, Restore this INI… removes only the toolkit's lines, keeps your edits and the changed DDS, and saves the previous INI as `.before-oilskin-undo.bak`.
+- **Parts are selected for you.** Click a texture button at the top of tab 1 to check every part drawn with it (turn on Choose in the list to see the part list); the mask editor opens on that texture. Parts drawn from nested command lists are read too.
+- **Skin detail works for parts in nested command lists**, where a parent section assigns the normal map.
+- **Add parts later.** Connected parts are marked in the list; checking more parts adds them with the same mask.
+- **Unexpected errors are reported** in a dialog with the path of `error.log`. Attach that file when you ask for help.
+- **Runs on Python 3.15** (no more `Path.is_reserved()`).
+- **Offers to install Pillow and numpy** on first start when they are missing. `RQMT.md` and `requirements.txt` cover a PC without Python.
+- **Chinese interface.** The top-right button cycles 한국어 → English → 中文. The first start follows the Windows display language.
+- **Reads INIs saved in GBK, Big5 or Shift-JIS**, and no longer refuses some of them.
+- **Checks are kept when skin detail cannot be made.** If none of the selected parts has an identifiable normal, a dialog gives the reason and your selection stays. With Shine + skin detail it offers to preview Shine only.
+- **Guides redone for 3.1.** The Chinese guide shows the Chinese interface, and a new first-start page (`Docs/Guide/<language>/00_Start.png`) covers a PC without Python.
+- **Mask editor** asks before closing with unsaved work and can load an existing mask to keep editing.
+
+## 3.0 · 2026-11-18
+
+이전 배포판 · Previous release.

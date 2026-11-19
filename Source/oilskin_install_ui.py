@@ -1,0 +1,1047 @@
+"""Select draws, prepare a skin mask and review the exact pair of files to install."""
+import os
+from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+from tkinter.scrolledtext import ScrolledText
+
+from PIL import Image, ImageTk
+
+from create_oilskin_body_mask import dds_resources
+from oilskin_draw_mask import ini_paths
+from oilskin_flow import analyze, texture_groups
+from oilskin_ini_patch import ExistingHookError, hooked_lines
+from oilskin_install_files import UndoBlocked, can_undo, ini_backup_path, installed_mask, rollback_preview, undo_install
+from oilskin_mask_editor import select_mask
+from oilskin_mask_dds import read_coverage, selection_payload
+from oilskin_mod_install import list_draws, make_plan, prepare_mask
+from oilskin_normal import DEFAULT_NORMAL_KEY, NormalPartsError
+from oilskin_i18n import Message, __version__, install_warning, tr
+from oilskin_ui_style import WindowLanguage, configure_window
+from oilskin_viewport import AtlasViewport, wheel_steps
+
+
+SHIFT_MASK, CONTROL_MASK = 0x0001, 0x0004
+
+
+class MaskViewer(tk.Toplevel):
+    """Inspect the original mask channel at the same scale and coordinates as the editor."""
+    def __init__(self, parent, filename, mask):
+        super().__init__(parent)
+        self.ui = WindowLanguage(self)
+        self.transient(parent)
+        configure_window(self, 860, 640, minimum=(510, 300))
+        self.mask = mask
+        self.view = AtlasViewport(mask.size, (860, 540))
+        self.pan_start = self.pending = self.photo = None
+
+        header = ttk.Frame(self, style="Header.TFrame", padding=(14, 7))
+        header.pack(fill="x")
+        self.ui.button(header).pack(side="right")
+        ttk.Label(header, textvariable=self.ui.var("마스크 미리보기"), style="Header.TLabel").pack(side="left")
+        bar = ttk.Frame(self, padding=(10, 5), style="Toolbar.TFrame")
+        bar.pack(fill="x")
+        ttk.Button(bar, text="−", width=3, command=lambda: self.zoom(-1)).pack(side="left")
+        self.percent = tk.StringVar(self)
+        ttk.Label(bar, textvariable=self.percent, width=8, anchor="center", style="Surface.TLabel").pack(side="left")
+        ttk.Button(bar, text="+", width=3, command=lambda: self.zoom(1)).pack(side="left")
+        ttk.Button(bar, text="100%", command=self.actual).pack(side="left", padx=(7, 2))
+        ttk.Button(bar, textvariable=self.ui.var("전체 보기"), command=self.fit).pack(side="left")
+        ttk.Button(bar, textvariable=self.ui.var("닫기"), command=self.destroy).pack(side="right")
+        ttk.Label(self, textvariable=self.ui.var("{width} × {height} px    ·    휠로 커서 위치 확대·축소    ·    드래그로 이동",
+                                                 width=mask.width, height=mask.height),
+                  style="Hint.TLabel", padding=(9, 4)).pack(side="bottom", anchor="w")
+        self.canvas = tk.Canvas(self, highlightthickness=0, background="#1c2828", cursor="hand2", takefocus=True)
+        self.canvas.pack(fill="both", expand=True)
+        self.image_item = self.canvas.create_image(0, 0, anchor="nw")
+        self.canvas.bind("<Configure>", self.resize)
+        self.canvas.bind("<MouseWheel>", self.on_wheel)
+        if self.tk.call("tk", "windowingsystem") == "x11":
+            self.canvas.bind("<Button-4>", self.on_wheel)
+            self.canvas.bind("<Button-5>", self.on_wheel)
+        for n in (1, 2, 3):
+            self.canvas.bind(f"<ButtonPress-{n}>", self.start_pan)
+            self.canvas.bind(f"<B{n}-Motion>", self.pan)
+            self.canvas.bind(f"<ButtonRelease-{n}>", self.end_pan)
+        self.bind("<Escape>", lambda _: self.destroy())
+        self.canvas.focus_set()
+        self.ui.ready(lambda: self.title(tr("{filename} · 흰색 = 광택", filename=filename)))
+        self.grab_set()
+
+    def resize(self, event):
+        self.view.resize((event.width, event.height))
+        self.queue_draw()
+
+    def queue_draw(self):
+        if self.pending is None:
+            self.pending = self.after_idle(self.render)
+
+    def render(self):
+        self.pending = None
+        view = self.view
+        # Scale only the visible source region; 100% and larger retain individual texels.
+        frame = self.mask.resize(view.view_size, Image.Resampling.NEAREST, box=view.box)
+        self.photo = ImageTk.PhotoImage(frame, master=self)
+        self.canvas.coords(self.image_item, *view.offset)
+        self.canvas.itemconfigure(self.image_item, image=self.photo)
+        percent = f"{view.scale * 100:.1f}".rstrip("0").rstrip(".")
+        self.percent.set(f"{percent}%")
+
+    def zoom(self, steps, anchor=None):
+        self.view.zoom_step(steps, anchor)
+        self.queue_draw()
+
+    def on_wheel(self, event):
+        steps = wheel_steps(event)
+        if steps:
+            self.zoom(steps, (event.x, event.y))
+        return "break"
+
+    def actual(self):
+        self.view.scale_to(1.0)
+        self.queue_draw()
+
+    def fit(self):
+        self.view.fit()
+        self.queue_draw()
+
+    def start_pan(self, event):
+        self.canvas.focus_set()
+        self.pan_start = (event.x, event.y)
+
+    def pan(self, event):
+        if self.pan_start is not None:
+            x, y = self.pan_start
+            self.view.pan_by(event.x - x, event.y - y)
+            self.pan_start = (event.x, event.y)
+            self.queue_draw()
+
+    def end_pan(self, event):
+        self.pan(event)
+        self.pan_start = None
+
+    def destroy(self):
+        if self.pending is not None:
+            self.after_cancel(self.pending)
+        super().destroy()
+
+
+class InstallWindow:
+    def __init__(self, window, root=None, ini=None):
+        self.window = window
+        self.ui = WindowLanguage(window)
+        self.root = None
+        self.rows = []
+        self.checked = set()
+        self.hooked = set()
+        self.groups = []
+        self.preferred_atlas = None
+        self.range_anchor = None
+        self.shown_bytes = self.plan = self.source_stamp = self.edited = None
+        self.detail_preview = None
+        self.ini_name = tk.StringVar(window)
+        self.folder_name = tk.StringVar(window)
+        self.search = tk.StringVar(window)
+        self.counter = self.ui.var()
+        self.empty_text = self.ui.var()
+        self.mode = tk.StringVar(window, "edit")
+        self.source = tk.StringVar(window)
+        self.mask_name = tk.StringVar(window, "OilSkin_Body_Mask.dds")
+        self.effect = tk.StringVar(window, "mask")
+        self.normal_key = tk.StringVar(window, DEFAULT_NORMAL_KEY)
+        self.normal_intensity = tk.StringVar(window, "20")
+        self.intensity_slider = tk.IntVar(window, 20)
+        self.mask_hint = self.ui.var()
+        self.message = self.ui.var()
+        self.status = self.ui.var()
+        configure_window(window, 940, 670)
+
+        header = ttk.Frame(window, style="Header.TFrame", padding=(18, 9))
+        header.pack(fill="x")
+        self.ui.button(header).pack(side="right", padx=(9, 0))
+        ttk.Label(header, textvariable=self.ui.var("OilSkin 마스크 툴킷"), style="Header.TLabel").pack(side="left")
+        ttk.Label(header, textvariable=self.ui.var("캐릭터 연결"), style="HeaderHint.TLabel").pack(side="left", padx=(16, 0))
+        self.tabs = ttk.Notebook(window)
+        self.tabs.pack(fill="both", expand=True, padx=14, pady=(12, 5))
+        self.target, self.recipe, self.review = (ttk.Frame(self.tabs, padding=(0, 10, 0, 0)) for _ in range(3))
+        self.pages = ((self.target, "1  적용 부위"), (self.recipe, "2  마스크"), (self.review, "3  적용 전 확인"))
+        for page, title in self.pages:
+            self.tabs.add(page, text=tr(title))
+        self.build_target()
+        self.build_recipe()
+        self.build_review()
+        note = ttk.Label(window, textvariable=self.message, style="Hint.TLabel", anchor="w")
+        note.pack(fill="x", padx=16, pady=(2, 8))
+        note.bind("<Configure>", lambda event: note.configure(wraplength=max(220, event.width - 2)))
+        self.search.trace_add("write", self.filter_rows)
+        self.mode.trace_add("write", self.update_mode)
+        self.source.trace_add("write", self.update_mode)
+        self.mask_name.trace_add("write", self.invalidate)
+        self.normal_key.trace_add("write", self.invalidate)
+        self.intensity_slider.trace_add("write", self.slide_intensity)
+        self.normal_intensity.trace_add("write", self.intensity_changed)
+        self.effect.trace_add("write", self.update_effect)
+        self.update_effect()
+        self.update_mode()
+        self.set_root(root, ini)
+        self.tabs.bind("<<NotebookTabChanged>>", self.page_changed)
+        self.ui.ready(self.refresh_language)
+
+    def page_changed(self, _event):
+        context = "{ini}  ·  선택한 부위 {count}개"
+        active = self.tabs.select()
+        if active == str(self.recipe) and self.checked:
+            self.message.set(context, ini=self.ini_name.get(), count=len(self.checked))
+        elif active == str(self.target) and self.message.key == context:
+            self.message.set("방향키로 이동하고 Space로 체크하세요. Ctrl+Shift+클릭은 기존 선택에 범위를 더합니다.")
+        if active == str(self.review):
+            self.layout_review()
+
+    def refresh_language(self):
+        self.window.title(tr("OilSkin 마스크 툴킷 · 캐릭터 연결") + f" · v{__version__}")
+        for page, title in self.pages:
+            self.tabs.tab(page, text=tr(title))
+        for key, heading in self.headings:
+            self.draws.heading(key, text=tr(heading))
+        self.show_groups()
+        # Only our fallback labels are translated. Preserve comments supplied by the mod.
+        if self.search.get().strip():
+            self.filter_rows()
+        else:
+            for draw in self.rows:
+                if draw.label == "(unlabelled)" and self.draws.exists(str(draw.id)):
+                    self.draws.set(str(draw.id), "part", tr("주석 없음"))
+        if self.plan and not self.plan.diff:
+            self.diff.configure(state="normal")
+            self.diff.delete("1.0", "end")
+            self.diff.insert("end", tr("INI 변경 없음") + "\n")
+            self.diff.configure(state="disabled")
+
+    def build_target(self):
+        page = self.target
+        page.columnconfigure(0, weight=1)
+        page.rowconfigure(4, weight=1)
+        files = ttk.Frame(page, style="Surface.TFrame", padding=(12, 7))
+        files.grid(row=0, column=0, sticky="ew")
+        files.columnconfigure(1, weight=1)
+        ttk.Label(files, textvariable=self.ui.var("모드 폴더"), style="SurfaceTitle.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 12))
+        ttk.Entry(files, textvariable=self.folder_name, state="readonly").grid(row=0, column=1, sticky="ew")
+        self.open_folder_button = ttk.Button(files, textvariable=self.ui.var("폴더 열기…"), command=self.choose_folder)
+        self.open_folder_button.grid(row=0, column=2, padx=(8, 0), sticky="ew")
+        ttk.Label(files, textvariable=self.ui.var("캐릭터 INI"), style="SurfaceTitle.TLabel").grid(row=1, column=0, sticky="w")
+        self.inis = ttk.Combobox(files, state="readonly", textvariable=self.ini_name)
+        self.inis.grid(row=1, column=1, sticky="ew", pady=5)
+        self.inis.bind("<<ComboboxSelected>>", lambda _: self.load_draws())
+        self.open_ini_button = ttk.Button(files, textvariable=self.ui.var("INI 열기…"), command=self.choose_ini)
+        self.open_ini_button.grid(row=1, column=2, padx=(8, 0), sticky="ew")
+        # The first thing to do on this page: one button per set of parts that share color textures.
+        picker = ttk.Frame(page, style="Surface.TFrame", padding=(12, 9))
+        picker.grid(row=1, column=0, sticky="ew", pady=(7, 0))
+        picker.columnconfigure(0, weight=1)
+        ttk.Label(picker, textvariable=self.ui.var("광택을 줄 텍스처를 고르세요"), style="Section.TLabel",
+                  background="#ffffff").grid(row=0, column=0, sticky="w")
+        self.group_hint = self.ui.var("")
+        ttk.Label(picker, textvariable=self.group_hint, style="SurfaceHint.TLabel").grid(row=1, column=0, sticky="w", pady=(1, 6))
+        self.group_buttons = ttk.Frame(picker, style="Surface.TFrame")
+        self.group_buttons.grid(row=2, column=0, sticky="ew")
+        self.group_buttons.columnconfigure(0, weight=1)
+        self.group_choice = tk.IntVar(page, -1)
+        self.group_labels = []
+        self.show_list = tk.BooleanVar(page, True)
+        bar = ttk.Frame(page)
+        bar.grid(row=2, column=0, sticky="ew", pady=(7, 0))
+        ttk.Label(bar, textvariable=self.ui.var("적용할 부위"), style="Section.TLabel").pack(side="left")
+        ttk.Checkbutton(bar, textvariable=self.ui.var("목록에서 직접 고르기"), variable=self.show_list,
+                        command=self.update_list).pack(side="left", padx=14)
+        self.search_entry = ttk.Entry(bar, textvariable=self.search, width=20)
+        self.search_entry.pack(side="right")
+        self.search_label = ttk.Label(bar, textvariable=self.ui.var("부위 검색"), style="Hint.TLabel")
+        self.search_label.pack(side="right", padx=6)
+        self.list_hint = ttk.Label(page, textvariable=self.ui.var("같은 바디 텍스처를 쓰는 부위를 고르세요. 클릭 또는 Ctrl+클릭으로 추가·해제, Shift+클릭으로 범위 선택."),
+                  style="Hint.TLabel")
+        self.list_hint.grid(row=3, column=0, sticky="w", pady=(2, 6))
+        self.table = table = ttk.Frame(page)
+        table.grid(row=4, column=0, sticky="nsew")
+        table.columnconfigure(0, weight=1)
+        table.rowconfigure(0, weight=1)
+        columns = ("check", "id", "part", "section", "range", "line")
+        # The checkmarks also include filtered-out parts. Keep native selection in sync below.
+        self.draws = ttk.Treeview(table, columns=columns, show="headings", height=5, selectmode="none")
+        self.draws.grid(row=0, column=0, sticky="nsew")
+        self.headings = tuple(zip(columns, ("선택", "ID", "파츠 주석", "INI 섹션", "개수 / 시작 / 기준", "줄")))
+        for (key, heading), width in zip(self.headings, (48, 42, 150, 216, 154, 44)):
+            self.draws.heading(key, text=tr(heading))
+            self.draws.column(key, width=width, minwidth=40, stretch=key in ("part", "section"),
+                              anchor="w" if key in ("part", "section") else "center")
+        sy = ttk.Scrollbar(table, orient="vertical", command=self.draws.yview)
+        sx = ttk.Scrollbar(table, orient="horizontal", command=self.draws.xview)
+        sy.grid(row=0, column=1, sticky="ns")
+        sx.grid(row=1, column=0, sticky="ew")
+        self.draws.configure(yscrollcommand=sy.set, xscrollcommand=sx.set)
+        self.draws.bind("<Button-1>", self.click_row)
+        self.draws.bind("<space>", lambda event: self.toggle_row(self.draws.focus(), event.state))
+        self.draws.bind("<Up>", self.move_row_focus)
+        self.draws.bind("<Down>", self.move_row_focus)
+        self.draws.tag_configure("checked", background="#e3f1e9", foreground="#174936")
+        self.empty_label = ttk.Label(self.draws, textvariable=self.empty_text, style="SurfaceHint.TLabel",
+                                     anchor="center", justify="center", wraplength=440)
+        footer = ttk.Frame(page)
+        footer.grid(row=5, column=0, sticky="ew", pady=(8, 0))
+        ttk.Label(footer, textvariable=self.counter, style="Count.TLabel").pack(side="left")
+        self.undo_button = ttk.Button(footer, textvariable=self.ui.var("이 INI 복구…"), command=self.undo, style="Quiet.TButton")
+        self.undo_button.pack(side="left", padx=10)
+        self.backup_button = ttk.Button(footer, textvariable=self.ui.var("INI·백업 폴더"), command=self.open_backup_folder)
+        self.backup_button.pack(side="left")
+        self.next_button = ttk.Button(footer, textvariable=self.ui.var("다음 · 마스크 선택"), style="Primary.TButton",
+                                      command=lambda: self.tabs.select(self.recipe))
+        self.next_button.pack(side="right")
+
+    def build_recipe(self):
+        page = self.recipe
+        ttk.Label(page, textvariable=self.ui.var("마스크 준비 방법"), style="Section.TLabel").pack(anchor="w", pady=(0, 8))
+        choices = ttk.Frame(page)
+        choices.pack(fill="x")
+        self.mode_buttons = {}
+        for column, (label, value) in enumerate((("직접 편집", "edit"), ("기존 DDS 사용", "file"), ("자동 생성", "auto"))):
+            choices.columnconfigure(column, weight=1, uniform="modes")
+            button = ttk.Radiobutton(choices, textvariable=self.ui.var(label), value=value,
+                                     variable=self.mode, style="Selected.Toolbutton")
+            button.grid(row=0, column=column, sticky="ew", padx=(0, 5 if column < 2 else 0))
+            self.mode_buttons[value] = button
+        instructions = ttk.Frame(page, style="Surface.TFrame", padding=(14, 12))
+        instructions.pack(fill="x", pady=(8, 15))
+        hint = ttk.Label(instructions, textvariable=self.mask_hint, style="Surface.TLabel", justify="left", wraplength=500)
+        hint.pack(anchor="w", fill="x")
+        hint.bind("<Configure>", lambda event: hint.configure(wraplength=max(220, event.width - 2)))
+        self.mode_bar = ttk.Frame(instructions, style="Surface.TFrame")
+        self.edit_label = self.ui.var("마스크 편집기 열기…")
+        self.edit_button = ttk.Button(self.mode_bar, textvariable=self.edit_label, command=self.edit_mask)
+        self.source_entry = ttk.Entry(self.mode_bar, textvariable=self.source)
+        self.browse_button = ttk.Button(self.mode_bar, textvariable=self.ui.var("DDS 찾기…"), command=self.choose_source)
+        output = ttk.Frame(page, style="Surface.TFrame", padding=(14, 10))
+        output.pack(fill="x")
+        ttk.Label(output, textvariable=self.ui.var("INI 옆에 저장할 DDS 이름"),
+                  style="SurfaceTitle.TLabel").pack(anchor="w")
+        ttk.Entry(output, textvariable=self.mask_name).pack(fill="x", pady=(5, 0))
+        self.mask_output = output
+        self.effects_frame = ttk.Frame(page, style="Surface.TFrame", padding=(14, 9))
+        self.effects_frame.pack(fill="x", pady=(8, 0))
+        ttk.Label(self.effects_frame, textvariable=self.ui.var("이 피부 마스크로 만들 효과"),
+                  style="SurfaceTitle.TLabel").pack(anchor="w")
+        options = ttk.Frame(self.effects_frame, style="Surface.TFrame")
+        options.pack(fill="x", pady=(4, 0))
+        self.effect_buttons = {}
+        for col, (label, value) in enumerate((("광택만", "mask"), ("광택 + 잔결 노말", "both"),
+                                               ("잔결 노말만", "normal"))):
+            options.columnconfigure(col, weight=1, uniform="effects")
+            button = ttk.Radiobutton(options, textvariable=self.ui.var(label), value=value,
+                                     variable=self.effect, style="Selected.Toolbutton")
+            button.grid(row=0, column=col, sticky="ew", padx=(0, 5 if col < 2 else 0))
+            self.effect_buttons[value] = button
+        self.normal_options = ttk.Frame(self.effects_frame, style="Surface.TFrame")
+        keys = ttk.Frame(self.normal_options, style="Surface.TFrame")
+        keys.pack(fill="x")
+        ttk.Label(keys, textvariable=self.ui.var("원본 ↔ 잔결 전환 키"),
+                  style="Surface.TLabel").pack(side="left")
+        ttk.Entry(keys, textvariable=self.normal_key, width=16).pack(side="left", padx=8)
+        ttk.Label(keys, textvariable=self.ui.var("마스크 안쪽에만 잔결을 만듭니다."),
+                  style="SurfaceHint.TLabel").pack(side="left")
+        self.noise_scale, self.noise_number = self.build_strength_control(self.normal_options)
+        bar = ttk.Frame(page)
+        bar.pack(side="bottom", fill="x", pady=(6, 0))
+        ttk.Button(bar, textvariable=self.ui.var("이전 · 적용 부위"), command=lambda: self.tabs.select(self.target)).pack(side="left")
+        self.preview_button = ttk.Button(bar, textvariable=self.ui.var("변경 미리보기"), style="Primary.TButton", command=self.preview)
+        self.preview_button.pack(side="right")
+
+    def build_strength_control(self, parent, *, wide=False):
+        row = ttk.Frame(parent, style="Surface.TFrame")
+        row.pack(fill="x", pady=(5, 0))
+        ttk.Label(row, textvariable=self.ui.var("노이즈 강도"), style="SurfaceTitle.TLabel").pack(side="left")
+        scale = tk.Scale(row, from_=0, to=100, orient="horizontal", resolution=1,
+                         variable=self.intensity_slider, showvalue=False, length=170, sliderlength=18,
+                         background="white", troughcolor="#dceae4", highlightthickness=0)
+        scale.pack(side="left", fill="x", expand=wide, padx=(10, 6))
+        number = ttk.Spinbox(row, from_=0, to=100, increment=1, width=4, textvariable=self.normal_intensity)
+        number.pack(side="left")
+        ttk.Label(row, textvariable=self.ui.var("0 = 원본 · 예시 17–23"), style="SurfaceHint.TLabel").pack(side="left", padx=9)
+        return scale, number
+
+    def build_review(self):
+        page = self.review_content = ttk.Frame(self.review)
+        page.pack(fill="both", expand=True)
+        self.conflict_panel = ttk.Frame(self.review, style="Surface.TFrame", padding=(18, 15))
+        panel = self.conflict_panel
+        self.conflict_title = self.ui.var()
+        self.conflict_location = self.ui.var()
+        self.conflict_help = self.ui.var()
+        for label, style in ((self.conflict_title, "SurfaceTitle.TLabel"),
+                             (self.conflict_location, "SurfaceHint.TLabel"),
+                             (self.conflict_help, "Surface.TLabel")):
+            field = ttk.Label(panel, textvariable=label, style=style, justify="left", wraplength=520)
+            field.pack(fill="x", anchor="w", pady=(0, 8))
+            field.bind("<Configure>", lambda e: e.widget.configure(wraplength=max(220, e.width - 2)))
+        self.conflict_normal = ttk.Button(panel, textvariable=self.ui.var("잔결 노말만 미리보기"),
+                                          command=self.preview_normal_only, style="Primary.TButton")
+        self.conflict_normal.pack(anchor="w", pady=(4, 5))
+        self.conflict_undo = ttk.Button(panel, textvariable=self.ui.var("이 INI 복구…"), command=self.undo)
+        self.conflict_back = ttk.Button(panel, textvariable=self.ui.var("적용 부위 다시 선택"),
+                                        command=lambda: self.tabs.select(self.target))
+        self.conflict_back.pack(anchor="w")
+        self.review_heading = ttk.Label(page, textvariable=self.ui.var("적용할 마스크와 파일"), style="Section.TLabel")
+        self.review_heading.pack(anchor="w")
+        summary = self.review_summary = ttk.Frame(page, style="Surface.TFrame", padding=(12, 9))
+        self.expand_summary = tk.BooleanVar(self.window, False)
+        self.summary_toggle = ttk.Checkbutton(page, textvariable=self.ui.var("마스크와 파일 정보 보기"),
+                                             variable=self.expand_summary, command=self.layout_review)
+        self.review_layout = None
+        summary.pack(fill="x", pady=(4, 8))
+        self.thumb = tk.Canvas(summary, width=138, height=118, bg="#1c2828", highlightthickness=0)
+        self.thumb.pack(side="left", padx=(0, 12))
+        self.thumb.bind("<Button-1>", lambda _: self.expand_mask())
+        self.thumb.configure(cursor="hand2")
+        info = ttk.Frame(summary, style="Surface.TFrame")
+        info.pack(side="left", fill="x", expand=True)
+        details = ttk.Label(info, textvariable=self.status, justify="left", style="Surface.TLabel", wraplength=470)
+        details.pack(anchor="w", fill="x")
+        details.bind("<Configure>", lambda event: details.configure(wraplength=max(180, event.width - 4)))
+        ttk.Button(info, textvariable=self.ui.var("마스크 크게 보기…"), command=self.expand_mask).pack(anchor="w", pady=(4, 0))
+        self.normal_compare = ttk.Frame(page, style="Surface.TFrame", padding=(12, 4))
+        self.normal_scope = self.ui.var()
+        self.normal_scope_label = ttk.Label(self.normal_compare, textvariable=self.normal_scope,
+                                            style="SurfaceTitle.TLabel", wraplength=580)
+        pair = ttk.Frame(self.normal_compare, style="Surface.TFrame")
+        self.comparison_pair = pair
+        pair.pack(fill="x")
+        self.comparison_labels = []
+        for col, label in enumerate(("원본 노말", "잔결 노말")):
+            pair.columnconfigure(col, weight=1, uniform="samples")
+            ttk.Label(pair, textvariable=self.ui.var(label), style="SurfaceTitle.TLabel").grid(row=0, column=col)
+            swatch = ttk.Label(pair, style="Surface.TLabel")
+            swatch.grid(row=1, column=col, pady=(2, 0))
+            self.comparison_labels.append(swatch)
+        self.review_scale, self.review_number = self.build_strength_control(self.normal_compare, wide=True)
+        bar = ttk.Frame(page)
+        bar.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Button(bar, textvariable=self.ui.var("이전 · 마스크"), command=lambda: self.tabs.select(self.recipe)).pack(side="left")
+        ttk.Button(bar, textvariable=self.ui.var("INI·백업 폴더"), command=self.open_backup_folder).pack(side="left", padx=6)
+        self.review_undo = ttk.Button(bar, textvariable=self.ui.var("이 INI 복구…"), command=self.undo)
+        self.review_undo.pack(side="left")
+        self.apply_button = ttk.Button(bar, textvariable=self.ui.var("DDS + INI 적용"), style="Primary.TButton", command=self.apply)
+        self.apply_button.pack(side="right")
+        self.diff_heading = ttk.Label(page, textvariable=self.ui.var("INI 변경 내용"), style="Count.TLabel")
+        self.diff_heading.pack(anchor="w")
+        self.diff = ScrolledText(page, height=5, wrap="none", font=("Consolas", 10), state="disabled",
+                                 bg="#ffffff", fg="#34443d", relief="flat", borderwidth=0, padx=8, pady=6)
+        scroll = ttk.Scrollbar(page, orient="horizontal", command=self.diff.xview)
+        scroll.pack(side="bottom", fill="x")
+        self.diff.configure(xscrollcommand=scroll.set)
+        self.diff.pack(fill="both", expand=True, pady=(3, 0))
+        self.diff.tag_configure("add", foreground="#14563f", background="#e5f4e9")
+        self.diff.tag_configure("remove", foreground="#873930", background="#fdece6")
+        page.bind("<Configure>", self.layout_review)
+
+    def layout_review(self, _event=None):
+        if not self.review.winfo_ismapped() or self.conflict_panel.winfo_manager():
+            return
+        normal = self.detail_preview is not None
+        compact = normal and self.review.winfo_height() < 445
+        expanded = compact and self.expand_summary.get()
+        layout = (normal, compact, expanded)
+        if layout == self.review_layout:
+            return
+        self.review_layout = layout
+        anchor = self.normal_compare if normal else self.diff_heading
+        self.review_heading.pack_forget()
+        self.review_summary.pack_forget()
+        self.summary_toggle.pack_forget()
+        if compact:
+            self.summary_toggle.pack(anchor="w", before=anchor, pady=(0, 3))
+        else:
+            self.expand_summary.set(False)
+            self.review_heading.pack(anchor="w", before=anchor)
+        if not compact or expanded:
+            self.review_summary.pack(fill="x", before=anchor, pady=(4, 8))
+
+    def invalidate(self, *_):
+        if self.conflict_panel.winfo_manager():
+            self.conflict_panel.pack_forget()
+            self.review_content.pack(fill="both", expand=True)
+        self.plan = self.source_stamp = self.detail_preview = None
+        self.apply_button.state(["disabled"])
+        if self.tabs.select() == str(self.review):
+            self.tabs.select(self.recipe if self.checked else self.target)
+        self.tabs.tab(self.review, state="disabled")
+        valid_output = self.effect.get() == "normal" or self.mask_name.get().strip()
+        valid_key = self.effect.get() == "mask" or self.normal_key.get().strip()
+        valid_noise = self.effect.get() == "mask" or self.noise_value() is not None
+        self.preview_button.state(["!disabled"] if self.checked and valid_output and valid_key and valid_noise
+                                  and (self.mode.get() != "file" or self.source.get().strip()) else ["disabled"])
+
+    def noise_value(self):
+        text = self.normal_intensity.get().strip()
+        if text.isascii() and text.isdecimal() and len(text) <= 3 and int(text) <= 100:
+            return int(text)
+
+    def slide_intensity(self, *_):
+        value = self.intensity_slider.get()
+        if self.noise_value() != value:
+            self.normal_intensity.set(str(value))
+
+    def intensity_changed(self, *_):
+        value = self.noise_value()
+        if value is not None and self.intensity_slider.get() != value:
+            self.intensity_slider.set(value)
+        if self.detail_preview is None or self.tabs.select() != str(self.review):
+            self.invalidate()
+            return
+        if value is None:
+            self.apply_button.state(["disabled"])
+            self.message.set("노이즈 강도에 0~100 사이의 정수를 입력하세요.")
+            return
+        self.show_swatch(1, self.detail_preview.render(value))
+        self.apply_button.state(["!disabled"])
+        self.message.set("피부의 같은 위치를 비교합니다. 현재 강도로 적용할 수 있습니다.")
+
+    def update_effect(self, *_):
+        if self.effect.get() == "normal":
+            self.mask_output.pack_forget()
+        elif not self.mask_output.winfo_manager():
+            self.mask_output.pack(fill="x", before=self.effects_frame)
+        if self.effect.get() == "mask":
+            self.normal_options.pack_forget()
+        else:
+            self.normal_options.pack(fill="x", pady=(8, 0))
+        self.invalidate()
+
+    def update_mode(self, *_):
+        self.invalidate()
+        for widget in (self.edit_button, self.source_entry, self.browse_button):
+            widget.pack_forget()
+        mode = self.mode.get()
+        if mode == "auto":
+            self.mode_bar.pack_forget()
+        else:
+            self.mode_bar.pack(fill="x", pady=(9, 0))
+        if mode == "edit":
+            self.edit_label.set("마스크 다시 편집…" if self.edited else "마스크 편집기 열기…")
+            self.edit_button.pack(side="left")
+            self.mask_hint.set("편집한 마스크가 준비되었습니다." if self.edited else "피부 텍스처에서 광택을 줄 곳을 색상, 브러시 또는 아틀라스 칸으로 고릅니다.")
+        elif mode == "file":
+            self.source_entry.pack(side="left", fill="x", expand=True)
+            self.browse_button.pack(side="right", padx=(6, 0))
+            self.mask_hint.set("대상 부위와 UV가 같은 DDS를 고르세요. 빨강(R) 채널을 읽습니다.")
+        else:
+            self.mask_hint.set("지원하는 모드에서는 텍스처나 메시로 마스크를 만듭니다. 결과는 다음 단계에서 확인하세요.")
+
+    def choose_folder(self):
+        path = filedialog.askdirectory(parent=self.window, initialdir=self.root, title=tr("캐릭터 모드 폴더 열기"))
+        if path:
+            self.set_root(Path(path))
+
+    def choose_ini(self):
+        path = filedialog.askopenfilename(parent=self.window, initialdir=self.root, title=tr("캐릭터 INI 열기"),
+                                          filetypes=[(tr("캐릭터 INI"), "*.ini")])
+        if path:
+            target = Path(path).resolve()
+            root = self.root if self.root and target.is_relative_to(self.root) else target.parent
+            self.set_root(root, target)
+
+    def set_root(self, folder, ini=None):
+        self.root = Path(folder).resolve(strict=True) if folder else None
+        self.open_folder_button.configure(style="TButton" if self.root else "Primary.TButton")
+        self.folder_name.set(str(self.root) if self.root else "")
+        self.source.set("")
+        files = [str(p.relative_to(self.root)) for p in ini_paths(self.root)
+                 if p.resolve().is_relative_to(self.root)] if self.root else []
+        self.inis.configure(values=files)
+        preferred = str(Path(ini).resolve().relative_to(self.root)) if ini else None
+        self.ini_name.set(preferred if preferred in files else files[0] if len(files) == 1 and not ini else "")
+        self.load_draws()
+        if ini and preferred not in files:
+            self.message.set("비활성 INI입니다. 모드 폴더에서 사용할 INI를 선택하세요.")
+        elif self.root and not files:
+            self.message.set("이 폴더에는 활성 INI가 없습니다. 캐릭터 모드 폴더를 선택하세요.")
+
+    def ini(self):
+        return self.root / self.ini_name.get()
+
+    def load_draws(self):
+        self.tabs.select(self.target)
+        self.rows, self.checked, self.hooked = [], set(), set()
+        self.groups, self.preferred_atlas = [], None
+        self.range_anchor = None
+        self.edited = self.shown_bytes = None
+        self.search.set("")
+        self.update_mode()
+        self.undo_button.state(["disabled"])
+        self.review_undo.state(["disabled"])
+        self.backup_button.state(["!disabled"] if self.ini_name.get() else ["disabled"])
+        if self.ini_name.get():
+            ini = self.ini()
+            if can_undo(ini):
+                self.undo_button.state(["!disabled"])
+                self.review_undo.state(["!disabled"])
+            try:
+                snapshot = ini.read_bytes()
+                rows = list_draws(self.root, ini)
+                if ini.read_bytes() != snapshot:
+                    raise ValueError("목록을 읽는 동안 INI가 변경됐습니다. 다시 여세요.")
+                self.shown_bytes, self.rows = snapshot, rows
+                self.message.set("방향키로 이동하고 Space로 체크하세요. Ctrl+Shift+클릭은 기존 선택에 범위를 더합니다." if rows
+                                 else "연결 가능한 고정 draw가 없습니다. 다른 캐릭터 INI를 선택하세요.")
+                try:
+                    self.groups = texture_groups(analyze(self.root), rows)
+                except (OSError, ValueError, RecursionError):
+                    self.groups = []   # The list below still works by hand.
+                if self.groups:
+                    self.message.set("위에서 텍스처를 고르면 그 텍스처를 쓰는 부위가 모두 선택됩니다.")
+                connected = hooked_lines(snapshot)
+                self.hooked = {d.id for d in rows if d.line in connected}
+                mask = installed_mask(ini) if self.hooked else None
+                if mask is not None:
+                    # More parts can join the recorded installation only with its own mask.
+                    self.mode.set("file")
+                    self.source.set(str(mask))
+                    self.message.set("광택과 잔결이 연결된 INI입니다. 부위를 바꾸려면 ‘이 INI 복구…’로 잔결부터 되돌리세요."
+                                     if b"$skin_detail_normal" in snapshot else
+                                     "이미 광택이 연결된 INI입니다. 부위를 더 체크하면 같은 마스크로 추가합니다.")
+            except (OSError, ValueError) as exc:
+                self.message.set(exc.args[0] if len(exc.args) == 1 and isinstance(exc.args[0], str) else str(exc))
+        else:
+            self.message.set("캐릭터 INI를 선택하세요." if self.root else "캐릭터 모드 폴더 또는 INI를 열어 시작하세요.")
+        self.group_choice.set(-1)
+        self.show_groups()
+        # With texture buttons the list is only for corrections. Show it when it is all there is,
+        # or when it carries the marks of an earlier installation.
+        self.show_list.set(not self.groups or bool(self.hooked))
+        self.update_list()
+        self.filter_rows()
+        self.selection_changed()
+
+    def show_groups(self):
+        """One button for each set of parts that are drawn with the same color textures."""
+        for button in self.group_buttons.winfo_children():
+            button.destroy()
+        self.group_labels = []
+        for index, (files, ids) in enumerate(self.groups[:6]):
+            label = (tr("{name} 외 텍스처 {more}개 · 부위 {count}개", name=files[0].name, more=len(files) - 1, count=len(ids))
+                     if len(files) > 1 else tr("{name} · 부위 {count}개", name=files[0].name, count=len(ids)))
+            self.group_labels.append(label)
+            ttk.Radiobutton(self.group_buttons, text=label, value=index, variable=self.group_choice,
+                            style="Selected.Toolbutton", command=lambda: self.choose_group(self.group_choice.get())
+                            ).grid(row=index, column=0, sticky="ew", pady=(0, 3))
+        self.group_hint.set("텍스처를 고르면 그 텍스처를 쓰는 부위를 모두 체크합니다" if self.groups else
+                            "텍스처 연결을 읽지 못했습니다. 아래 목록에서 직접 체크하세요." if self.rows else
+                            "INI를 열면 이 모드의 텍스처가 여기에 표시됩니다.")
+
+    def update_list(self):
+        """Show or fold the part list. Its checks stay as they are either way."""
+        if self.show_list.get():
+            self.search_entry.pack(side="right")
+            self.search_label.pack(side="right", padx=6)
+            self.list_hint.grid()
+            self.table.grid()
+        else:
+            self.search_label.pack_forget()
+            self.search_entry.pack_forget()
+            self.list_hint.grid_remove()
+            self.table.grid_remove()
+
+    def choose_group(self, index):
+        if not 0 <= index < len(self.groups):
+            return
+        files, ids = self.groups[index]
+        self.checked = set(ids)
+        self.range_anchor = None
+        self.preferred_atlas = files[0]
+        self.filter_rows()
+        self.selection_changed()
+        self.message.set("{name}을(를) 쓰는 부위 {count}개를 체크했습니다. 목록에서 빼거나 더할 수 있습니다.",
+                         name=files[0].name, count=len(ids))
+
+    def filter_rows(self, *_):
+        focus = self.draws.focus()
+        self.draws.delete(*self.draws.get_children())
+        query = self.search.get().strip().casefold()
+        for d in self.rows:
+            label = d.label if d.label != "(unlabelled)" else tr("주석 없음")
+            if d.id in self.hooked:
+                label += "  ·  " + tr("광택 연결됨")
+            if query and query not in f"{d.id} {label} {d.section} {d.count} {d.first}".casefold():
+                continue
+            self.draws.insert("", "end", iid=str(d.id), tags=("checked",) if d.id in self.checked else (),
+                              values=("✓" if d.id in self.checked else "□", d.id,
+                               label, d.section, f"{d.count} / {d.first} / {d.base}", d.line))
+        visible = self.draws.get_children()
+        if self.range_anchor not in visible:
+            self.range_anchor = None
+        if visible:
+            self.draws.focus(focus if focus in visible else visible[0])
+            self.draws.selection_set([item for item in visible if int(item) in self.checked])
+            self.empty_label.place_forget()
+        else:
+            self.empty_text.set("검색 결과가 없습니다." if query else "표시할 부위가 없습니다." if self.ini_name.get()
+                                else "INI를 열면 적용 가능한 부위가 여기에 표시됩니다.")
+            self.empty_label.place(relx=.5, rely=.62, anchor="center")
+        self.update_counter()
+
+    def update_counter(self):
+        self.counter.set("표시 {shown}/{total}   ·   선택 {selected}개", shown=len(self.draws.get_children()),
+                         total=len(self.rows), selected=len(self.checked))
+
+    def click_row(self, event):
+        if self.draws.identify_region(event.x, event.y) == "cell":
+            return self.toggle_row(self.draws.identify_row(event.y), event.state)
+
+    def move_row_focus(self, event):
+        focus = self.draws.focus()
+        if focus:
+            target = self.draws.prev(focus) if event.keysym == "Up" else self.draws.next(focus)
+            if target:
+                self.draws.see(target)
+                if event.state & SHIFT_MASK:
+                    self.range_anchor = self.range_anchor or focus
+                    return self.toggle_row(target, event.state)
+                self.range_anchor = target
+                self.draws.focus(target)
+        return "break"
+
+    def toggle_row(self, item, state=0):
+        if not item:
+            return "break"
+        visible = self.draws.get_children()
+        before = self.checked.copy()
+        if state & SHIFT_MASK:
+            self.range_anchor = self.range_anchor or item
+            start, end = sorted((visible.index(self.range_anchor), visible.index(item)))
+            if not state & CONTROL_MASK:
+                self.checked.difference_update(map(int, visible))
+            self.checked.update(map(int, visible[start:end + 1]))
+        else:
+            self.range_anchor = item
+            self.checked.symmetric_difference_update({int(item)})
+        self.draws.focus_set()
+        self.draws.focus(item)
+        for number in before ^ self.checked:
+            checked = number in self.checked
+            self.draws.item(str(number), tags=("checked",) if checked else ())
+            self.draws.set(str(number), "check", "✓" if checked else "□")
+        self.draws.selection_set([row for row in visible if int(row) in self.checked])
+        self.selection_changed()
+        return "break"
+
+    def selection_changed(self):
+        self.invalidate()
+        self.update_counter()
+        self.tabs.tab(self.recipe, state="normal" if self.checked else "disabled")
+        self.next_button.state(["!disabled"] if self.checked else ["disabled"])
+
+    def choose_source(self):
+        path = filedialog.askopenfilename(parent=self.window, initialdir=self.root,
+                                          title=tr("기존 피부 마스크 열기"), filetypes=[(tr("DDS 마스크"), "*.dds")])
+        if path:
+            self.source.set(path)
+
+    def edit_mask(self):
+        try:
+            selection = select_mask(self.root, dds_resources(self.root), parent=self.window, previous=self.edited,
+                                    prefer=self.preferred_atlas)
+            if selection is not None:
+                self.edited = selection
+                self.update_mode()
+            return selection is not None
+        except (OSError, ValueError, RuntimeError, NotImplementedError, Image.DecompressionBombError) as exc:
+            self.error("마스크 편집", exc)
+            return False
+
+    def error(self, title, exc):
+        hint, context = install_warning(title, exc)
+        self.message.set(hint)
+        description = tr(hint)
+        if context:
+            description += "\n\n" + str(context)
+        messagebox.showerror(tr(title), description, parent=self.window)
+
+    def show_hook_conflict(self, error):
+        ini = self.ini()
+        title = {"normal": "이미 피부 잔결 토글이 있습니다.",
+                 "fx": "선택한 부위에서 다른 효과가 같은 자리를 사용합니다."}
+        self.conflict_title.set(title.get(error.kind, "선택한 부위에는 이미 피부광이 연결돼 있습니다."))
+        if error.line is None:
+            self.conflict_location.set("{file}", file=error.path.name)
+        else:
+            self.conflict_location.set("{file} · [{section}] · {line}행", file=error.path.name,
+                                       section=error.section, line=error.line)
+        if error.kind == "normal":
+            self.conflict_normal.pack_forget()
+        else:
+            self.conflict_normal.pack(anchor="w", before=self.conflict_back, pady=(4, 5))
+        other_normal = error.kind == "normal" and error.path.resolve() != ini.resolve()
+        recoverable = not other_normal and can_undo(ini)
+        if recoverable:
+            self.conflict_help.set("현재 설치를 되돌리고 다시 시작하려면 ‘이 INI 복구…’를 누르세요."
+                                   if error.kind == "normal" else
+                                   "기존 효과를 유지하려면 잔결 노말만 미리 보세요. 처음부터 다시 하려면 이 INI의 마지막 설치를 복구하세요.")
+            self.conflict_undo.pack(anchor="w", before=self.conflict_back, pady=(0, 5))
+        else:
+            if other_normal:
+                self.conflict_help.set("토글이 들어 있는 {file}을 ‘INI 열기…’로 열어 복구 가능 여부를 확인하세요.", file=error.path.name)
+            else:
+                self.conflict_help.set("자동 복구에 쓸 설치 기록이나 확인된 백업이 없습니다. 처음부터 다시 하려면 직접 보관한 원본 INI를 사용하세요.")
+            self.conflict_undo.pack_forget()
+        self.review_content.pack_forget()
+        self.conflict_panel.pack(fill="both", expand=True)
+        self.tabs.tab(self.review, state="normal")
+        self.tabs.select(self.review)
+        self.message.set("이번 미리보기에서는 파일을 변경하지 않았습니다.")
+        (self.conflict_normal if error.kind != "normal" else
+         self.conflict_undo if recoverable else self.conflict_back).focus_set()
+
+    def preview_normal_only(self):
+        self.effect.set("normal")
+        self.preview()
+
+    def preview(self):
+        self.invalidate()
+        if not self.checked:
+            return
+        try:
+            ini = self.ini()
+            if ini.read_bytes() != self.shown_bytes:
+                self.load_draws()
+                raise ValueError("목록을 연 뒤 INI가 변경됐습니다. 적용할 부위를 다시 선택하세요.")
+            self.message.set("미리보기를 준비하고 있습니다…")
+            self.window.update_idletasks()
+            if self.mode.get() == "file":
+                path = (self.root / self.source.get().strip()).resolve(strict=True)
+                stat = path.stat()
+                mask = prepare_mask(self.root, source=path)
+                self.source_stamp = (path, stat.st_size, stat.st_mtime_ns)
+            elif self.mode.get() == "edit":
+                if self.edited is None and not self.edit_mask():
+                    self.message.set("편집을 마친 뒤 미리보기를 열 수 있습니다.")
+                    return
+                mask = selection_payload(self.edited.mask, self.effect.get())
+            else:
+                mask = prepare_mask(self.root, effect=self.effect.get())
+            skipped = set()
+            chosen = set(self.checked)
+            reason = ""
+            while chosen:
+                try:
+                    plan = make_plan(self.root, ini, sorted(chosen), mask,
+                                     mask_name=self.mask_name.get().strip() or "OilSkin_Body_Mask.dds",
+                                     effect=self.effect.get(), normal_key=self.normal_key.get().strip(),
+                                     normal_intensity=20 if self.effect.get() == "mask" else self.noise_value(),
+                                     mask_source=self.source_stamp[0] if self.source_stamp else None)
+                    break
+                except NormalPartsError as exc:
+                    if ini.read_bytes() != self.shown_bytes:
+                        self.load_draws()
+                        raise ValueError("목록을 연 뒤 INI가 변경됐습니다. 적용할 부위를 다시 선택하세요.") from None
+                    rejected = {p.draw_id for p in exc.issues}
+                    if not rejected or not rejected.issubset(chosen):
+                        raise RuntimeError("적용할 부위를 다시 선택하세요.") from None
+                    reason = reason or exc.issues[0].reason
+                    skipped.update(rejected)
+                    chosen.difference_update(rejected)
+            else:
+                return self.no_normal_parts(len(skipped), reason)
+            if skipped:
+                self.checked = chosen
+                self.filter_rows()
+            if plan.original != self.shown_bytes:
+                self.load_draws()
+                raise ValueError("미리보기를 만드는 동안 INI가 변경됐습니다. 적용할 부위를 다시 선택하세요.")
+            if plan.effect == "mask" and plan.patched == plan.original:
+                self.show_hook_conflict(ExistingHookError("managed", ini, "OilSkin is already connected."))
+                return
+            self.show_plan(plan)
+            self.show_skipped_parts(skipped)
+            self.plan = plan
+            self.tabs.tab(self.review, state="normal")
+            self.tabs.select(self.review)
+            self.apply_button.state(["!disabled"])
+            self.message.set("아직 저장하지 않았습니다. 부위와 마스크가 맞으면 적용하세요.")
+        except ExistingHookError as exc:
+            self.show_hook_conflict(exc)
+        except (OSError, ValueError, RuntimeError, NotImplementedError, Image.DecompressionBombError) as exc:
+            self.error("미리보기", exc)
+
+    def no_normal_parts(self, count, reason):
+        """No selected part has a usable normal. Say so, and keep every check as the user left it."""
+        text = tr("선택한 {count}개 부위 모두 원본 노말을 확인할 수 없어 잔결 노말을 만들 수 없습니다.\n사유: {reason}\n\n체크한 부위는 그대로 두었습니다.",
+                  count=count, reason=tr(reason))
+        if self.effect.get() == "both":
+            if messagebox.askyesno(tr("잔결 노말"), text + "\n\n" + tr("효과를 ‘광택만’으로 바꿔서 미리 볼까요?"), parent=self.window):
+                self.effect.set("mask")
+                return self.preview()
+        else:
+            messagebox.showwarning(tr("잔결 노말"), text + "\n\n" + tr("다른 부위를 고르거나 효과를 ‘광택만’으로 바꾸세요."),
+                                   parent=self.window)
+        self.message.set("원본 노말을 확인할 수 없어 미리보기를 만들지 않았습니다. 체크한 부위는 그대로입니다.")
+
+    def show_plan(self, plan):
+        self.review_layout = None
+        tw, th = (138, 118) if plan.effect == "mask" else (90, 72)
+        self.thumb.configure(width=tw, height=th)
+        red = read_coverage(plan.payload)
+        width, height = red.size
+        red.thumbnail((tw - 6, th - 6), Image.Resampling.LANCZOS)
+        self.photo = ImageTk.PhotoImage(red, master=self.window)
+        self.thumb.delete("all")
+        self.thumb.create_image(tw // 2, th // 2, image=self.photo)
+        ids = ", ".join(map(str, plan.draw_ids[:12]))
+        if len(plan.draw_ids) > 12:
+            ids = Message("{ids} 외 {extra}개", ids=ids, extra=len(plan.draw_ids) - 12)
+        action = "기존 DDS 사용" if plan.dds.exists() else "DDS 생성"
+        backup = ini_backup_path(plan.ini, plan.original, normal=plan.effect != "mask")
+        if plan.effect == "mask":
+            self.normal_compare.pack_forget()
+            self.status.set("{width} × {height} px   ·   흰색 = 광택   ·   부위 ID {ids}\n"
+                            "캐릭터 INI    {ini}\n{action}    {dds}\n원본 백업    {backup}",
+                            width=width, height=height, ids=ids, ini=plan.ini.relative_to(self.root),
+                            action=Message(action), dds=plan.dds.relative_to(self.root), backup=backup.name)
+        else:
+            summary = ("{width} × {height} px   ·   부위 ID {ids}   ·   {ini}\n"
+                       "잔결 노말    {normals}\n원본 ↔ 잔결    {hotkey}")
+            if plan.effect == "both":
+                summary += "\n광택 마스크    {mask}"
+            self.status.set("{summary}\n적용 직전 INI 백업    {backup}", backup=backup.name,
+                            summary=Message(summary, width=width, height=height, ids=ids, ini=plan.ini.name,
+                                            normals=", ".join(map(str, plan.normal_files)), hotkey=plan.normal_key,
+                                            mask=plan.dds.name))
+            self.show_normal_comparison(plan)
+        self.diff.configure(state="normal")
+        self.diff.delete("1.0", "end")
+        for line in (plan.diff or tr("INI 변경 없음")).splitlines():
+            tag = "add" if line.startswith("+") else "remove" if line.startswith("-") else ""
+            self.diff.insert("end", line + "\n", tag)
+        self.diff.configure(state="disabled")
+
+    def show_skipped_parts(self, skipped):
+        if skipped:
+            values = sorted(skipped)
+            ids = ", ".join(map(str, values[:8]))
+            if len(values) > 8:
+                ids = Message("{ids} 외 {extra}개", ids=ids, extra=len(values) - 8)
+            self.normal_scope.set("원본 노말을 확인할 수 없어 {count}개 부위를 자동 해제했습니다. ID {ids}",
+                                  count=len(skipped), ids=ids)
+            self.normal_scope_label.pack(fill="x", before=self.comparison_pair)
+        else:
+            self.normal_scope_label.pack_forget()
+
+    def show_normal_comparison(self, plan):
+        from oilskin_normal import prepare_detail_preview
+
+        name = next(iter(plan.normal_sources))
+        mask = read_coverage(plan.payload)
+        self.detail_preview = prepare_detail_preview(plan.read_normal_source(name), mask, size=(80, 30))
+        self.show_swatch(0, self.detail_preview.original)
+        self.show_swatch(1, self.detail_preview.render(plan.normal_intensity))
+        self.normal_compare.pack(fill="x", before=self.diff_heading, pady=(0, 4))
+
+    def show_swatch(self, index, patch):
+        size = (patch.width * 3, patch.height * 3)
+        photo = ImageTk.PhotoImage(patch.resize(size, Image.Resampling.NEAREST), master=self.window)
+        label = self.comparison_labels[index]
+        label.configure(image=photo)
+        label.image = photo
+
+    def expand_mask(self):
+        if not self.plan:
+            return
+        red = read_coverage(self.plan.payload)
+        title = tr("피부 마스크") if self.plan.effect == "normal" else self.plan.dds.name
+        MaskViewer(self.window, title, red)
+
+    def apply(self):
+        if self.plan is None:
+            return
+        try:
+            if self.source_stamp:
+                path, size, timestamp = self.source_stamp
+                info = path.stat()
+                if (info.st_size, info.st_mtime_ns) != (size, timestamp):
+                    raise ValueError("원본 마스크가 바뀌었습니다. 미리보기를 다시 확인하세요.")
+            value = None if self.plan.effect == "mask" else self.noise_value()
+            if self.plan.effect != "mask" and value is None:
+                return
+            self.apply_button.state(["disabled"])
+            self.message.set("파일에 적용하고 있습니다…")
+            self.window.update_idletasks()
+            result = self.plan.apply(normal_intensity=value)
+            name = self.plan.ini.name
+            self.load_draws()
+            if result.startswith("Already installed"):
+                self.message.set("{name}에 이미 같은 설정이 적용돼 있습니다.", name=name)
+            else:
+                backup, _ = rollback_preview(self.ini())
+                self.message.set("{name} 적용 완료 · 백업 {backup}\n게임에서 F10을 누르세요. 되돌리려면 ‘이 INI 복구…’를 누르세요.",
+                                 name=name, backup=backup.name if backup else "—")
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.invalidate()
+            self.error("적용 실패", exc)
+
+    def open_backup_folder(self):
+        ini = self.ini()
+        try:
+            backup, _ = rollback_preview(ini, export_normal=True)
+            os.startfile(ini.parent)
+            if backup:
+                self.message.set("백업 파일    {path}", path=backup)
+            else:
+                self.message.set("INI·백업 폴더    {path}", path=ini.parent)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.error("백업 폴더 열기", exc)
+
+    def undo(self):
+        ini = self.ini()
+        try:
+            source, receipt = rollback_preview(ini)
+            if source is None:
+                self.load_draws()
+                self.message.set("자동 복구에 쓸 설치 기록이나 확인된 백업이 없습니다. 처음부터 다시 하려면 직접 보관한 원본 INI를 사용하세요.")
+                return
+            prompt = (tr("{backup}을 사용해 이전 광택 연결을 되돌릴까요?\n\n현재 INI도 별도로 보관하고 DDS는 그대로 둡니다.", backup=source.name)
+                      if receipt is None else tr("{name}의 마지막 적용을 되돌릴까요?\n적용 직전 백업    {backup}\n\n툴킷이 만든 DDS 중 더 이상 쓰이지 않는 파일도 정리합니다.", name=ini.name, backup=source.name))
+            if not messagebox.askyesno(tr("설치 복구"), prompt, parent=self.window):
+                return
+            kept = False
+            try:
+                result = undo_install(ini, expected_legacy=source if receipt is None else None, expected_record=receipt)
+            except UndoBlocked:
+                if receipt is None:
+                    raise
+                if not messagebox.askyesno(tr("설치 복구"), tr(
+                        "적용한 뒤 INI나 DDS가 바뀌어서 적용 전 상태 그대로는 되돌릴 수 없습니다.\n\n"
+                        "툴킷이 넣은 줄만 지우고, 직접 고친 내용과 바뀐 DDS는 그대로 둘까요?\n"
+                        "지금 INI는 같은 폴더에 {name}.before-oilskin-undo.bak으로 보관합니다.", name=ini.name),
+                        parent=self.window):
+                    self.message.set("복구하지 않았습니다. INI와 DDS는 그대로입니다.")
+                    return
+                result = undo_install(ini, expected_record=receipt, keep_edits=True)
+                kept = True
+            self.load_draws()
+            if kept:
+                self.message.set("툴킷이 넣은 줄만 지웠습니다. 직접 고친 내용은 그대로입니다 · 게임에서 F10을 누르세요.")
+            elif receipt is None:
+                self.message.set(result)
+            elif result.startswith("Restored"):
+                self.message.set("최근 적용을 되돌렸습니다. 백업 {backup} · 게임에서 F10을 누르세요.", backup=source.name)
+            else:
+                self.message.set("이 INI의 설치 기록이 없습니다.")
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.error("복구 중단", exc)
+
+
+def launch_install_ui(root=None, ini=None):
+    window = tk.Tk()
+    try:
+        InstallWindow(window, root, ini)
+        window.mainloop()
+    finally:
+        try:
+            window.destroy()
+        except tk.TclError:
+            pass

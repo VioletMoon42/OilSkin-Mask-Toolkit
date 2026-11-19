@@ -1,0 +1,5 @@
+# OilSkin Mask Toolkit - Python packages
+# Needs Python 3.12 or newer with Tcl/Tk. See RQMT.md.
+# Install:  python -m pip install -r requirements.txt
+Pillow>=10.1
+numpy>=1.26

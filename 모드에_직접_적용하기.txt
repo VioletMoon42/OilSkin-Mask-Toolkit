@@ -1,0 +1,42 @@
+OilSkin을 캐릭터 모드 INI에 직접 연결하기
+
+툴킷에서 이미 ‘DDS + INI 적용’을 눌렀다면 이 구문을 다시 넣을 필요가 없습니다.
+직접 편집할 때는 캐릭터 INI 원본을 먼저 백업하고, KatMatcapFX v12 · OilSkin을 활성화하세요.
+
+1. 마스크 파일을 선언합니다.
+   만든 OilSkin_Body_Mask.dds를 대상 캐릭터 INI 옆에 둡니다.
+   다음 두 줄을 그 INI 맨 끝에 독립된 섹션으로 한 번만 추가하세요.
+
+[ResourceOilSkinBodyMask]
+filename = OilSkin_Body_Mask.dds
+
+   DDS가 Textures 폴더 안에 있다면 filename = Textures\OilSkin_Body_Mask.dds 로 바꾸세요.
+   같은 이름의 리소스가 이미 있으면 파일 경로를 확인하고 그 선언을 재사용하세요.
+
+2. 피부를 그리는 기존 drawindexed 줄을 찾아 앞뒤에 연결합니다.
+   SetTextures 등 기존 재질 설정이 끝난 뒤, drawindexed 바로 위에 아래 두 줄을 추가하세요.
+
+ps-t126 = ResourceOilSkinBodyMask
+run = CommandList\KatFXMatcap\OilSkinMasked
+
+   원래 drawindexed 줄과 숫자는 그대로 두고, 그 줄 바로 아래에 다음 한 줄을 추가하세요.
+
+run = CommandList\KatFXMatcap\Clear
+
+   연습용 Practice.ini에서 Hands를 그리는 줄이 아래 숫자인 경우입니다.
+   다른 캐릭터에 이 숫자를 복사하지 말고, 해당 모드의 기존 draw를 사용하세요.
+
+   ps-t126 = ResourceOilSkinBodyMask
+   run = CommandList\KatFXMatcap\OilSkinMasked
+   drawindexed = 1266, 1110, 0
+   run = CommandList\KatFXMatcap\Clear
+
+   의상 토글의 if/else 안에 있는 draw라면 앞의 두 줄과 뒤의 Clear도 같은 분기 안에 둡니다.
+   같은 draw에 일반 OilSkin 호출이 이미 있으면 그 호출을 위의 바인딩 + OilSkinMasked로 바꾸세요.
+   일반 OilSkin은 마스크 슬롯을 비우며, Clear는 해당 draw의 v12 FX 전체를 초기화합니다.
+
+3. INI를 저장하고 게임에서 F10 → Ctrl + Alt + O를 누른 뒤 기본 탭의 스타일을 고르세요.
+   마스크의 빨강(R) 채널이 흰 곳에 광택이 적용되고 검정은 제외됩니다. 광택은 연결한 draw에서만 보입니다.
+
+마스크 없이 해당 draw 전체에 광택을 주려면
+   draw 직전에 run = CommandList\KatFXMatcap\OilSkin 을 사용하고 draw 직후에는 동일한 Clear를 둡니다.

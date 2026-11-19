@@ -1,0 +1,312 @@
+"""Drive the real windows without a person. Needs a display (on Linux: xvfb-run)."""
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_oilskin_toolkit import SOURCE, cli, edit_like_a_user, make_called_mod, make_mod
+
+import tkinter as tk
+from tkinter import messagebox
+
+import oilskin_errors
+import oilskin_i18n
+import oilskin_install_ui as install_ui
+from oilskin_i18n import __version__
+
+
+class Gui(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        self.mod = self.tmp / "mod"
+        self.ini = make_mod(self.mod)
+        code, out = cli(self.mod / "BodyDiffuse.dds", "--grid", "2x2", "--cells", "1", "-o", str(self.mod / "Mask.dds"),
+                        script="create_oilskin_body_mask.py")
+        self.assertEqual(code, 0, out)
+        self.window = tk.Tk()
+        self.addCleanup(self.destroy)
+        self.app = install_ui.InstallWindow(self.window, self.mod, self.ini)
+        self.window.update()
+
+    def destroy(self):
+        try:
+            self.window.destroy()
+        except tk.TclError:
+            pass
+
+    def preview_and_apply(self, ids=(1,)):
+        app = self.app
+        app.mode.set("file")
+        app.source.set("Mask.dds")
+        app.checked = set(ids)
+        with mock.patch.object(messagebox, "showerror") as shown:
+            app.preview()
+            self.assertFalse(shown.called, shown.call_args)
+            self.assertIsNotNone(app.plan)
+            app.apply()
+            self.assertFalse(shown.called, shown.call_args)
+        self.window.update()
+
+    def test_title_shows_version(self):
+        self.assertIn(__version__, self.window.title())
+
+    def test_apply_then_undo(self):
+        original = self.ini.read_bytes()
+        self.preview_and_apply()
+        self.assertNotEqual(self.ini.read_bytes(), original)
+        with mock.patch.object(messagebox, "askyesno", return_value=True), \
+                mock.patch.object(messagebox, "showerror") as shown:
+            self.app.undo()
+            self.assertFalse(shown.called, shown.call_args)
+        self.assertEqual(self.ini.read_bytes(), original)
+
+    def test_undo_after_user_edit_asks_then_keeps_edits(self):
+        original = self.ini.read_bytes()
+        self.preview_and_apply()
+        edited = edit_like_a_user(self.ini.read_bytes())
+        self.ini.write_bytes(edited)
+        self.app.load_draws()
+        # First question: undo? Second: remove only the toolkit's lines?  Answer no to the second.
+        with mock.patch.object(messagebox, "askyesno", side_effect=[True, False]) as asked, \
+                mock.patch.object(messagebox, "showerror") as shown:
+            self.app.undo()
+            self.assertEqual(asked.call_count, 2)
+            self.assertFalse(shown.called, shown.call_args)
+        self.assertEqual(self.ini.read_bytes(), edited)
+        with mock.patch.object(messagebox, "askyesno", return_value=True), \
+                mock.patch.object(messagebox, "showerror") as shown:
+            self.app.undo()
+            self.assertFalse(shown.called, shown.call_args)
+        self.assertEqual(self.ini.read_bytes(), edit_like_a_user(original))
+
+    def test_unexpected_error_is_reported_and_logged(self):
+        log = self.tmp / "error.log"
+        button = tk.Button(self.window, command=lambda: Path("x").no_such_method())
+        with mock.patch.object(oilskin_errors, "log_path", return_value=log), \
+                mock.patch.object(messagebox, "showerror") as shown:
+            button.invoke()
+        self.assertTrue(shown.called)
+        text = shown.call_args.args[1]
+        self.assertIn("AttributeError", text)
+        self.assertIn(str(log), text)
+        report = log.read_text(encoding="utf-8")
+        self.assertIn(__version__, report)
+        self.assertIn("no_such_method", report)
+        self.assertIn("Python " + sys.version.split()[0], report)
+
+
+    def test_connected_parts_stay_marked_under_a_detail_layer(self):
+        self.app.effect.set("both")
+        self.preview_and_apply(ids=(1, 2))
+        self.assertEqual(self.app.hooked, {1, 2})
+        self.assertTrue(self.app.table.winfo_ismapped(), "an installed INI shows its marked list")
+
+    def test_connected_parts_are_marked_and_more_can_join(self):
+        self.preview_and_apply(ids=(1,))
+        app = self.app
+        self.assertEqual(app.hooked, {1})
+        self.assertIn(oilskin_i18n.tr("광택 연결됨"), app.draws.set("1", "label") if "label" in app.draws["columns"]
+                      else " ".join(map(str, app.draws.item("1", "values"))))
+        self.assertEqual(app.mode.get(), "file")
+        self.assertEqual(Path(app.source.get()), (self.mod / "OilSkin_Body_Mask.dds").resolve())
+        app.checked = {2}
+        with mock.patch.object(messagebox, "showerror") as shown:
+            app.preview()
+            self.assertFalse(shown.called, shown.call_args)
+            self.assertIsNotNone(app.plan)
+            app.apply()
+            self.assertFalse(shown.called, shown.call_args)
+        self.assertEqual(app.hooked, {1, 2})
+
+    def without_normal(self):
+        """A mod whose draws have no normal the toolkit can identify."""
+        data = self.ini.read_bytes()
+        self.assertIn(b"ps-t1 = ResourceBodyNormalMap\r\n", data)
+        self.ini.write_bytes(data.replace(b"ps-t1 = ResourceBodyNormalMap\r\n", b""))
+        self.app.load_draws()
+        self.app.mode.set("file")
+        self.app.source.set("Mask.dds")
+        self.app.checked = {1, 2}
+
+    def test_no_usable_normal_keeps_checks_and_says_why(self):
+        self.without_normal()
+        app = self.app
+        app.effect.set("normal")
+        with mock.patch.object(messagebox, "showwarning") as warned, mock.patch.object(messagebox, "showerror") as failed:
+            app.preview()
+            self.assertTrue(warned.called)
+            self.assertFalse(failed.called, failed.call_args)
+        self.assertIn(oilskin_i18n.tr("원본 노말을 하나로 확인할 수 없습니다."), warned.call_args.args[1])
+        self.assertEqual(app.checked, {1, 2})
+        self.assertIsNone(app.plan)
+
+    def test_no_usable_normal_offers_shine_only(self):
+        self.without_normal()
+        app = self.app
+        original = self.ini.read_bytes()
+        app.effect.set("both")
+        with mock.patch.object(messagebox, "askyesno", return_value=False) as asked:
+            app.preview()
+            self.assertTrue(asked.called)
+        self.assertEqual((app.checked, app.effect.get(), app.plan), ({1, 2}, "both", None))
+        with mock.patch.object(messagebox, "askyesno", return_value=True), \
+                mock.patch.object(messagebox, "showerror") as failed:
+            app.preview()
+            self.assertFalse(failed.called, failed.call_args)
+        self.assertEqual((app.checked, app.effect.get()), ({1, 2}, "mask"))
+        self.assertEqual(app.plan.draw_ids, (1, 2))
+        self.assertEqual(self.ini.read_bytes(), original)
+
+    def test_partly_usable_normals_still_preview_the_rest(self):
+        data = self.ini.read_bytes()
+        marker = b"if $swap == 1\r\n"
+        self.assertIn(marker, data)
+        # From here on the normal slot holds something else, so the two later draws have no usable normal.
+        self.ini.write_bytes(data.replace(marker, b"ps-t1 = ResourceBodyDiffuse\r\n" + marker))
+        app = self.app
+        app.load_draws()
+        app.mode.set("file")
+        app.source.set("Mask.dds")
+        app.checked = {1, 2}
+        app.effect.set("normal")
+        with mock.patch.object(messagebox, "showwarning") as warned, mock.patch.object(messagebox, "showerror") as failed:
+            app.preview()
+            self.assertFalse(failed.called, failed.call_args)
+            self.assertFalse(warned.called)
+        self.assertEqual(app.plan.draw_ids, (1,))
+        self.assertEqual(app.checked, {1})
+
+    def test_picking_a_texture_checks_every_part_drawn_with_it(self):
+        make_called_mod(self.mod)
+        app = self.app
+        app.load_draws()
+        self.window.update()
+        labels = app.group_labels
+        self.assertEqual(len(labels), 2)
+        self.assertIn("BodyDiffuse.dds", labels[0])
+        self.assertIn("HairDiffuse.dds", labels[1])
+        self.assertEqual(len(app.group_buttons.winfo_children()), 2)
+        self.assertEqual(app.checked, set())
+        # The texture buttons come first; the list is folded until it is asked for.
+        self.assertFalse(app.table.winfo_ismapped())
+        app.group_buttons.winfo_children()[0].invoke()
+        self.assertEqual({row.label for row in app.rows if row.id in app.checked}, {"Arms", "Legs", "Shoes"})
+        app.show_list.set(True)
+        app.update_list()
+        self.window.update()
+        self.assertTrue(app.table.winfo_ismapped())
+        app.choose_group(0)
+        names = {row.label for row in app.rows if row.id in app.checked}
+        self.assertEqual(names, {"Arms", "Legs", "Shoes"})
+        self.assertEqual(app.preferred_atlas.name, "BodyDiffuse.dds")
+        app.choose_group(1)
+        self.assertEqual({row.label for row in app.rows if row.id in app.checked}, {"Hair"})
+        # The choice can still be changed by hand.
+        app.toggle_row(str(next(row.id for row in app.rows if row.label == "Arms")))
+        self.assertEqual({row.label for row in app.rows if row.id in app.checked}, {"Hair", "Arms"})
+
+    def test_editor_opens_on_the_picked_texture(self):
+        import oilskin_mask_editor as editor
+        from create_oilskin_body_mask import dds_resources
+        make_called_mod(self.mod)
+        top = tk.Toplevel(self.window)
+        opened = editor.Editor(top, self.mod.resolve(), dds_resources(self.mod.resolve()), accept_selection=True,
+                               prefer=self.mod.resolve() / "HairDiffuse.dds")
+        self.assertEqual(opened.paths[opened.atlas.get()].name, "HairDiffuse.dds")
+        self.window.update()
+        top.destroy()
+
+    def test_language_button_cycles_three_languages(self):
+        with mock.patch.object(oilskin_i18n, "_preference_path", return_value=self.tmp / "language.txt"):
+            seen = []
+            for _ in range(3):
+                self.app.ui.toggle()
+                self.window.update()
+                seen.append((oilskin_i18n.language, self.window.title()))
+            self.assertEqual(sorted(code for code, _ in seen), ["en", "ko", "zh"])
+            titles = dict(seen)
+            self.assertIn("캐릭터 연결", titles["ko"])
+            self.assertIn("Connect", titles["en"]) if "Connect" in titles["en"] else self.assertNotIn("캐릭터", titles["en"])
+            self.assertIn("连接角色", titles["zh"])
+
+
+class EditorGui(unittest.TestCase):
+    def setUp(self):
+        from create_oilskin_body_mask import dds_resources
+        import oilskin_mask_editor as editor
+        self.module = editor
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        self.mod = self.tmp / "mod"
+        make_mod(self.mod)
+        self.window = tk.Tk()
+        self.addCleanup(self.destroy)
+        self.editor = editor.Editor(self.window, self.mod.resolve(), dds_resources(self.mod.resolve()))
+        self.window.update()
+        key = next(k for k, path in self.editor.paths.items() if path.name == "BodyDiffuse.dds")
+        self.editor.atlas.set(key)
+        self.editor.load_maps()
+        self.window.update()
+        self.assertIsNotNone(self.editor.mask)
+
+    def destroy(self):
+        try:
+            self.window.destroy()
+        except tk.TclError:
+            pass
+
+    def alive(self):
+        try:
+            return bool(self.window.winfo_exists())
+        except tk.TclError:
+            return False
+
+    def test_close_asks_only_when_there_is_unsaved_work(self):
+        editor = self.editor
+        editor.commit(self.module.TileEdit(2, 2, (1,), 255))
+        with mock.patch.object(editor.message, "askyesno", return_value=False) as asked:
+            editor.close()
+            self.assertTrue(asked.called)
+        self.assertTrue(self.alive())
+        with mock.patch.object(editor.message, "askyesno", return_value=True):
+            editor.close()
+        self.assertFalse(self.alive())
+
+    def test_close_without_edits_does_not_ask(self):
+        with mock.patch.object(self.editor.message, "askyesno") as asked:
+            self.editor.close()
+            self.assertFalse(asked.called)
+        self.assertFalse(self.alive())
+
+    def test_saved_mask_can_be_loaded_again(self):
+        editor = self.editor
+        editor.commit(self.module.TileEdit(2, 2, (1, 4), 255))
+        expected = editor.mask.copy()
+        target = self.mod / "Saved_Mask.dds"
+        with mock.patch.object(editor.dialog, "asksaveasfilename", return_value=str(target)), \
+                mock.patch.object(editor.message, "showinfo"), mock.patch.object(editor.message, "showerror") as failed:
+            editor.export()
+            self.assertFalse(failed.called, failed.call_args)
+        self.assertFalse(editor.dirty)
+        editor.undo()
+        self.assertIsNone(editor.mask.getbbox())
+        with mock.patch.object(editor.dialog, "askopenfilename", return_value=str(target)), \
+                mock.patch.object(editor.message, "askyesno", return_value=True), \
+                mock.patch.object(editor.message, "showerror") as failed:
+            editor.import_mask()
+            self.assertFalse(failed.called, failed.call_args)
+        import numpy as np
+        difference = np.abs(np.asarray(editor.mask, dtype=int) - np.asarray(expected, dtype=int))
+        self.assertLessEqual(int(difference.max()), 3)
+        editor.undo()
+        self.assertIsNone(editor.mask.getbbox())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

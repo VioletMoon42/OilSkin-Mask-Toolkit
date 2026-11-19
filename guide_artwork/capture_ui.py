@@ -1,0 +1,179 @@
+"""Photograph the real toolkit windows for the illustrated guide.
+
+    python capture_ui.py <toolkit folder> [--languages ko en zh] [--output <folder>]
+
+The windows appear on screen for a moment each. The practice mod is copied to a
+temporary folder first, so applying and restoring in it leaves every real file alone.
+Run make_practice.py once before this.
+"""
+import argparse
+import json
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+FOLDER = {"ko": "KO", "en": "EN", "zh": "ZH-CN"}
+INSTALLER, EDITOR = (980, 650), (1120, 770)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("toolkit", type=Path)
+    parser.add_argument("--languages", nargs="+", default=["ko", "en", "zh"], choices=sorted(FOLDER))
+    parser.add_argument("--output", type=Path, default=HERE / "captures31")
+    args = parser.parse_args()
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str((args.toolkit / "Source").resolve()))
+    practice = HERE / "practice" / "neutral"
+    if not (practice / "Mods" / "Practice" / "Practice.ini").is_file():
+        sys.exit("Run practice/make_practice.py first.")
+    with tempfile.TemporaryDirectory() as temporary:
+        import oilskin_i18n
+        # Keep the person's own language choice and error log out of this run.
+        with mock.patch.object(oilskin_i18n, "_preference_path", return_value=Path(temporary) / "language.txt"):
+            for language in args.languages:
+                work = Path(temporary) / language
+                shutil.copytree(practice, work)
+                oilskin_i18n.language = language
+                target = args.output / FOLDER[language]
+                target.mkdir(parents=True, exist_ok=True)
+                regions = {}
+                installer(work / "Mods" / "Practice", target, regions)
+                editor(work / "Mods" / "Practice", json.loads((work / "hand_outline.json").read_text(encoding="utf8")), target)
+                (target / "regions.json").write_text(json.dumps(regions), encoding="utf8")
+                print(language, "->", target, sorted(p.name for p in target.glob("*.png")))
+
+
+def settle(window, seconds=0.35):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        window.update()
+        time.sleep(0.02)
+
+
+def box(window, widget):
+    x, y = widget.winfo_rootx() - window.winfo_rootx(), widget.winfo_rooty() - window.winfo_rooty()
+    return x, y, x + widget.winfo_width(), y + widget.winfo_height()
+
+
+def grab(window, path, widget=None):
+    from PIL import ImageGrab
+    settle(window)
+    left, top = window.winfo_rootx(), window.winfo_rooty()
+    x0, y0, x1, y1 = box(window, widget) if widget is not None else (0, 0, window.winfo_width(), window.winfo_height())
+    ImageGrab.grab(bbox=(left + x0, top + y0, left + x1, top + y1)).save(path)
+
+
+def marks(window, *widgets):
+    width, height = window.winfo_width(), window.winfo_height()
+    return [[x0 / width, y0 / height, x1 / width, y1 / height] for x0, y0, x1, y1 in (box(window, w) for w in widgets)]
+
+
+def refuse(*args, **_):
+    raise RuntimeError("Unexpected dialog while capturing: " + " | ".join(map(str, args[:2])))
+
+
+def place(window, size):
+    window.geometry(f"{size[0]}x{size[1]}+60+40")
+    window.attributes("-topmost", True)
+    window.lift()
+    settle(window, 0.6)
+
+
+def installer(mod, target, regions):
+    import tkinter as tk
+    from tkinter import messagebox
+    import oilskin_install_ui as ui
+
+    window = tk.Tk()
+    with mock.patch.object(messagebox, "showerror", refuse), mock.patch.object(messagebox, "showwarning", refuse), \
+            mock.patch.object(messagebox, "askyesno", return_value=True):
+        app = ui.InstallWindow(window, mod, mod / "Practice.ini")
+        # Show a typical mods path in the pictures, not this PC's temporary folder and user name.
+        app.folder_name.set(r"D:\XXMI\ZZMI\Mods\Practice")
+        place(window, INSTALLER)
+        grab(window, target / "parts_start.png")
+        first = app.group_buttons.winfo_children()[0]
+        regions["parts_start"] = marks(window, app.open_ini_button, first, app.next_button)
+        first.invoke()
+        grab(window, target / "parts_chosen.png")
+        app.show_list.set(True)
+        app.update_list()
+        grab(window, target / "parts.png")
+        regions["parts"] = marks(window, first, app.table, app.next_button)
+
+        app.tabs.select(app.recipe)
+        app.mode.set("file")
+        app.source.set("Skin_Mask.dds")
+        grab(window, target / "modes.png")
+
+        app.preview()
+        grab(window, target / "review.png")
+        regions["review"] = marks(window, app.review_summary, app.diff, app.apply_button)
+        app.apply()
+        app.tabs.select(app.target)
+        grab(window, target / "restore_enabled.png")
+        grab(window, target / "restore_strip.png", app.undo_button.master)
+        app.undo()
+
+        app.group_buttons.winfo_children()[0].invoke()
+        app.tabs.select(app.recipe)
+        app.mode.set("file")
+        app.source.set("Skin_Mask.dds")
+        app.effect.set("both")
+        grab(window, target / "normal_options_full.png")
+        grab(window, target / "normal_options.png", app.effects_frame)
+        app.normal_intensity.set("23")
+        app.preview()
+        settle(window, 1.0)
+        grab(window, target / "normal_review.png")
+        grab(window, target / "normal_review_controls.png", app.normal_compare)
+        app.normal_intensity.set("0")
+        settle(window, 1.0)
+        grab(window, target / "normal_review_controls_zero.png", app.normal_compare)
+    window.destroy()
+
+
+def editor(mod, outline, target):
+    import tkinter as tk
+    from tkinter import messagebox
+    from create_oilskin_body_mask import dds_resources
+    import oilskin_mask_editor as module
+
+    window = tk.Tk()
+    with mock.patch.object(messagebox, "showerror", refuse):
+        app = module.Editor(window, mod, dds_resources(mod), accept_selection=True, prefer=mod / "Body_Diffuse.dds")
+        place(window, EDITOR)
+        app.load_maps()
+        settle(window)
+        xs, ys = [p[0] for p in outline], [p[1] for p in outline]
+        palm = (round(sum(xs) / len(xs)), round(sum(ys) / len(ys)))
+        app.commit(module.Edit("connected", 255, [palm], 15, "RGB"))
+        if not app.mask.getbbox():
+            raise RuntimeError("The practice hand was not selected.")
+        grab(window, target / "editor.png")
+        grab(window, target / "tool_settings.png", app.tools_panel)
+        buttons = app.action_buttons[255].master
+        app.action.set(255)
+        grab(window, target / "action_add.png", buttons)
+        app.action.set(0)
+        grab(window, target / "action_erase.png", buttons)
+        app.action.set(255)
+        # Zoom on the fingertips: in this atlas the fingers point to the right.
+        tip = max(outline, key=lambda p: p[0])
+        view = app.viewport
+        anchor = tuple(round(origin + texel * view.scale) for origin, texel in zip(view.origin, tip))
+        view.zoom_step(5, anchor)
+        app.render()
+        app.update_navigation()
+        grab(window, target / "hands_zoom.png")
+        grab(window, target / "navigation.png", app.nav_bar)
+    window.destroy()
+
+
+if __name__ == "__main__":
+    main()
