@@ -32,7 +32,7 @@ A Python tool that links the **OilSkin gloss** effect to ZZZ (ZZMI) character mo
 | `guide_artwork/` | 가이드 그림·빠른 가이드 사이트를 만드는 제작자용 스크립트 |
 
 - 예제 DDS(`Examples/ZhuYuan_Bikini_v1/OilSkin_Body_Mask.dds`)는 다른 제작자의 모드를 바탕으로 해서 이 저장소와 Releases ZIP에는 넣지 않았습니다. 문서 속 예제 DDS 링크는 나히다 배포본에서만 열립니다.
-- `guide_artwork/` 스크립트는 제작자 PC의 프로젝트 폴더 구조를 기준으로 기본 경로를 잡습니다. 다른 곳에서 쓰려면 `--output` 등 옵션으로 경로를 지정하세요. `guide_artwork/practice/`의 연습용 모드는 `make_practice.py`가 직접 그려 만든 것입니다.
+- `guide_artwork/` 스크립트는 입력·출력 위치를 옵션으로 받습니다. 예: `python -B render_guides.py --fx-docs <KatMatcapFX_v12/Docs>` (결과는 `guide_artwork/output/`), `python build_site.py --toolkit <툴킷 폴더> --output <폴더>`. `guide_artwork/practice/`의 연습용 모드는 `make_practice.py`가 직접 그려 만든 것입니다.
 
 ## 라이선스
 

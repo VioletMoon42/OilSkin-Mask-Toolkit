@@ -1,6 +1,6 @@
 """Render the three-language illustrated OilSkin field guide with Pillow, off screen.
 
-Run: python -B render_guides.py. No windows are created. Each manual shows
+Run: python -B render_guides.py --fx-docs <KatMatcapFX_v12/Docs> [--output <folder>]. No windows are created. Each manual shows
 the app in its own language: Korean, English or Simplified Chinese.
 The FX page uses a captured frame drawn by the installed XXMI runtime in Korean or English. Source artwork is kept outside
 the public package. The hand and cuff come from an original practice atlas.
@@ -16,9 +16,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 HERE = Path(__file__).resolve().parent
-BASE = HERE.parents[1]
-FX_DOCS = BASE / "KatMatcapFX_v12" / "Docs"
-TARGET = BASE / "previews" / "toolkit_guide"
+FX_DOCS = None                   # the shared FX's Docs folder (KatMatcapFX_v12/Docs); pass --fx-docs
+TARGET = HERE / "output"         # rendered pages; copy them into Docs/Guide when they look right
 CAPTURES = HERE / "captures31"   # made by capture_ui.py from the 3.1 windows, one folder per language
 ASSETS = HERE / "assets"
 sys.dont_write_bytecode = True
@@ -240,7 +239,7 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--captures", type=Path, default=CAPTURES)
     parser.add_argument("--output", type=Path, default=TARGET)
-    parser.add_argument("--fx-docs", type=Path, default=FX_DOCS)
+    parser.add_argument("--fx-docs", type=Path, required=True, help="KatMatcapFX_v12/Docs folder of the shared FX")
     args=parser.parse_args()
     CAPTURES, TARGET, FX_DOCS=args.captures.resolve(),args.output.resolve(),args.fx_docs.resolve()
     main()
