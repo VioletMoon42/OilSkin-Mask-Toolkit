@@ -127,6 +127,22 @@ class Gui(unittest.TestCase):
             self.app.undo()
         self.assertEqual(self.ini.read_bytes(), original)
 
+    def test_edited_connection_gets_its_slot_from_the_button_with_a_backup(self):
+        from oilskin_slot import slot_info
+        code, out = cli(self.mod, "--ini", "Body.ini", "--draws", "1", "--mask", "Mask.dds", "--no-slot", "--apply")
+        self.assertEqual(code, 0, out)
+        edited = edit_like_a_user(self.ini.read_bytes())
+        self.ini.write_bytes(edited)
+        self.app.load_draws()
+        self.assertFalse(self.app.slot_button.instate(["disabled"]))
+        with mock.patch.object(messagebox, "showerror") as shown:
+            self.app.add_slot()
+            self.assertFalse(shown.called, shown.call_args)
+        self.assertIsNotNone(slot_info(self.ini.read_bytes()))
+        self.assertEqual((self.mod / "Body.ini.pre-oilskin-slot.bak").read_bytes(), edited)
+        self.assertIn("Body.ini.pre-oilskin-slot.bak", self.app.message.get())
+        self.assertTrue(self.app.slot_button.instate(["disabled"]))
+
     def test_connected_parts_stay_marked_under_a_detail_layer(self):
         self.app.effect.set("both")
         self.preview_and_apply(ids=(1, 2))

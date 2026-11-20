@@ -146,6 +146,11 @@ _OIL_CALL = re.compile(r"commandlist\\(?:katfxmatcap|katmatcapfx)\\oilskin(?:mas
 _CLEAR_CALL = re.compile(r"commandlist\\(?:katfxmatcap|katmatcapfx)\\clear")
 
 
+def has_gloss(source):
+    """Whether these INI bytes call the OilSkin gloss anywhere (toolkit block or hand-written lines)."""
+    return any(_OIL_CALL.fullmatch(_run(_code(line)) or "") for line in _lines(_decode(source)[2]))
+
+
 def add_manual_slot(source, char_id, token):
     """The character slot for an INI whose OilSkin lines were written by hand.
 

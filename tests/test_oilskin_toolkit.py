@@ -551,6 +551,50 @@ class CharacterSlots(ToolkitCase):
         self.assertEqual(self.leftovers(mod), [])
         self.assertNotEqual(older, original)
 
+    def test_slot_for_an_ini_edited_after_install(self):
+        mod = self.tmp / "mod"
+        ini = make_mod(mod)
+        original = ini.read_bytes()
+        self.install(mod, "--no-slot", draws="1,2")
+        edited = edit_like_a_user(ini.read_bytes())
+        ini.write_bytes(edited)
+        code, out = cli(mod, "--ini", "Body.ini", "--add-slot", "--panel-name", "Rina")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Body.ini.pre-oilskin-slot.bak", out)
+        self.assertEqual((mod / "Body.ini.pre-oilskin-slot.bak").read_bytes(), edited)
+        token, _, picture = self.slot(ini)
+        text = ini.read_bytes().decode("utf-8")
+        self.assertEqual(text.count(f"run = CommandListOilSkinSlotTK{token}Begin"), 2)
+        self.assertTrue((mod / picture).is_file())
+        code, out = cli(mod, "--ini", "Body.ini", "--undo", "--keep-edits")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(ini.read_bytes(), edit_like_a_user(original))
+
+    def test_slot_for_hand_written_oilskin_lines(self):
+        mod = self.tmp / "hand"
+        mod.mkdir()
+        ini = mod / "Body.ini"
+        source = ManualSlots.INLINE.replace("\n", "\r\n").encode("utf-8")
+        ini.write_bytes(source)
+        code, out = cli(mod, "--ini", "Body.ini", "--add-slot", "--panel-name", "루시아")
+        self.assertEqual(code, 0, out)
+        self.assertEqual((mod / "Body.ini.pre-oilskin-slot.bak").read_bytes(), source)
+        token, number, picture = self.slot(ini)
+        self.assertTrue(1 <= number <= 9_999_999)
+        self.assertTrue((mod / picture).is_file())
+        lines = [line.strip() for line in ini.read_bytes().decode("utf-8").splitlines()]
+        begin = lines.index(f"run = CommandListOilSkinSlotTK{token}Begin")
+        self.assertEqual(lines[begin + 1], "run = CommandList\\KatFXMatcap\\OilSkin")
+        code, out = cli(mod, "--ini", "Body.ini", "--add-slot")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Already", out)
+        # An INI without OilSkin lines is refused and left alone.
+        plain = mod / "Plain.ini"
+        plain.write_bytes(b"[TextureOverrideBody]\r\nhash = abcd1234\r\n")
+        code, out = cli(mod, "--ini", "Plain.ini", "--add-slot")
+        self.assertNotEqual(code, 0, out)
+        self.assertEqual(plain.read_bytes(), b"[TextureOverrideBody]\r\nhash = abcd1234\r\n")
+
     def test_slot_over_a_normal_layer(self):
         mod = self.tmp / "mod"
         ini = make_mod(mod)

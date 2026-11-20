@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import tempfile
 
@@ -24,6 +25,7 @@ NORMAL_SUFFIX = ".oilskin-normal.json"
 # The published pre-toolkit Seed patch added seven draw wrappers and their
 # three definitions. It had no receipt; only this verified byte pair is known.
 EDITED_BACKUP_SUFFIX = ".before-oilskin-undo.bak"
+SLOT_BACKUP_SUFFIX = ".pre-oilskin-slot.bak"
 _SEED_BACKUP_SUFFIX = ".pre-seed-oilskin.bak"
 _SEED_ORIGINAL = "0eb41b27ef40ca2b29d77e14a11a718e9be9f7c1db5bb60a255ffdb667f244b5"
 _SEED_PATCHED = "b8d4fbfb845c6704abbb294515209ba5a91f782329660a9efc6250f401ba04eb"
@@ -777,3 +779,48 @@ def add_character_slot(ini, name_picture, char_id):
                 raise
             _write(path, _encode(updated), replace=True)
     return f"Added a character slot to {ini}"
+
+
+def _slot_recorded(ini, current):
+    """Whether add_character_slot can record the slot, because a toolkit record still matches the INI."""
+    normal = _normal_record(ini)
+    if normal:
+        return _normal_active(normal, current)
+    state = _record(_sidecar(ini, STATE_SUFFIX), "install")
+    return state is not None and _digest(current) == state["after"]
+
+
+def add_slot_to_ini(ini, name_picture, char_id):
+    """Add the character slot to any INI with OilSkin lines. Returns the backup path or None.
+
+    A toolkit installation whose record still matches gets the slot through add_character_slot, so
+    undo stays exact. Any other INI (edited after its installation, or connected by hand) is first
+    copied beside itself as .pre-oilskin-slot.bak, and the name picture is a plain file beside it.
+    """
+    from oilskin_slot import add_manual_slot, add_slot, has_gloss, names, slot_info
+
+    ini = _ini_path(ini)
+    current = ini.read_bytes()
+    if slot_info(current):
+        raise ValueError(f"Already has a character slot: {ini}")
+    if not has_gloss(current):
+        raise ValueError(f"No OilSkin line in this INI: {ini}")
+    if _slot_recorded(ini, current):
+        add_character_slot(ini, name_picture, char_id)
+        return None
+    with _lock(ini):
+        if ini.read_bytes() != current:
+            raise ValueError(f"File changed before replacement: {ini}")
+        try:
+            patched = add_slot(current, char_id)   # a toolkit block whose record no longer matches
+        except ValueError:
+            patched = add_manual_slot(current, char_id, secrets.token_hex(8).upper())
+        picture = _dds_path(ini, names(slot_info(patched)[0])["picture"])
+        for version in count(1):
+            backup = _sidecar(ini, SLOT_BACKUP_SUFFIX if version == 1 else f"{SLOT_BACKUP_SUFFIX[:-4]}.{version}.bak")
+            if not backup.exists() and not backup.is_symlink():
+                break
+        _write(backup, current)
+        _write(picture, name_picture, replace=picture.is_file())
+        _write(ini, patched, replace=True, expected=current)
+    return backup

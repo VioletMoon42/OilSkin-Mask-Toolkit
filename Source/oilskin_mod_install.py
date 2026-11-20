@@ -20,7 +20,7 @@ from oilskin_draw_mask import bake_draws, scan_draws
 from oilskin_mask_dds import game_mask, read_coverage, selection_payload
 from oilskin_ini_patch import MARK, ExistingHookError, _decode, _lines, plan_ini
 from oilskin_normal import DEFAULT_NORMAL_KEY, NormalPartsError
-from oilskin_install_files import UndoBlocked, add_character_slot, check_sources, commit_normal, commit_pair, undo_install
+from oilskin_install_files import UndoBlocked, add_slot_to_ini, check_sources, commit_normal, commit_pair, undo_install
 from oilskin_slot import character_id, default_name, name_picture, slot_info
 from oilskin_i18n import Message, __version__, tr
 
@@ -341,7 +341,11 @@ def main(argv=None):
         if ini is None:
             parser.error("Specify --ini for the target shown by --list, or give the INI path as the input.")
         if args.add_slot:
-            print(add_character_slot(ini, name_picture(args.panel_name or default_name(root, ini)), character_id(root, ini)))
+            if slot_info(ini.read_bytes()):
+                print(f"Already has a character slot: {ini}")
+                return
+            backup = add_slot_to_ini(ini, name_picture(args.panel_name or default_name(root, ini)), character_id(root, ini))
+            print(f"Added a character slot to {ini}" + (f" (original INI kept as {backup.name})" if backup else ""))
             return
         if args.undo:
             try:

@@ -11,13 +11,13 @@ from create_oilskin_body_mask import dds_resources
 from oilskin_draw_mask import ini_paths
 from oilskin_flow import analyze, texture_groups
 from oilskin_ini_patch import ExistingHookError, hooked_lines
-from oilskin_install_files import (UndoBlocked, add_character_slot, can_undo, ini_backup_path, installed_mask,
+from oilskin_install_files import (UndoBlocked, add_slot_to_ini, can_undo, ini_backup_path, installed_mask,
                                    rollback_preview, undo_install)
 from oilskin_mask_editor import select_mask
 from oilskin_mask_dds import read_coverage, selection_payload
 from oilskin_mod_install import list_draws, make_plan, prepare_mask
 from oilskin_normal import DEFAULT_NORMAL_KEY, NormalPartsError
-from oilskin_slot import character_id, default_name, name_picture, slot_info
+from oilskin_slot import character_id, default_name, has_gloss, name_picture, slot_info
 from oilskin_i18n import Message, __version__, install_warning, tr
 from oilskin_ui_style import WindowLanguage, configure_window
 from oilskin_viewport import AtlasViewport, wheel_steps
@@ -608,7 +608,7 @@ class InstallWindow:
                     self.message.set("위에서 텍스처를 고르면 그 텍스처를 쓰는 부위가 모두 선택됩니다.")
                 connected = hooked_lines(snapshot)
                 self.hooked = {d.id for d in rows if d.line in connected}
-                if self.hooked and can_undo(ini) and not slot_info(snapshot):
+                if has_gloss(snapshot) and not slot_info(snapshot):
                     self.slot_button.state(["!disabled"])
                 mask = installed_mask(ini) if self.hooked else None
                 if mask is not None:
@@ -1010,17 +1010,21 @@ class InstallWindow:
             self.error("백업 폴더 열기", exc)
 
     def add_slot(self):
-        """Give an INI connected before the character slots its slot in the OilSkin panel."""
+        """Give an INI with OilSkin lines but no character slot its slot in the OilSkin panel."""
         ini = self.ini()
         name = self.panel_name.get().strip() or default_name(self.root, ini)
         try:
-            add_character_slot(ini, name_picture(name), character_id(self.root, ini))
+            backup = add_slot_to_ini(ini, name_picture(name), character_id(self.root, ini))
         except (OSError, ValueError) as exc:
             self.error("캐릭터 슬롯 추가", exc)
             return
         self.load_draws()
         self.panel_name.set(name)
-        self.message.set("캐릭터 슬롯을 추가했습니다. OilSkin 패널에 ‘{name}’으로 표시됩니다 · 게임에서 F10을 누르세요.", name=name)
+        if backup is None:
+            self.message.set("캐릭터 슬롯을 추가했습니다. OilSkin 패널에 ‘{name}’으로 표시됩니다 · 게임에서 F10을 누르세요.", name=name)
+        else:
+            self.message.set("캐릭터 슬롯을 추가했습니다. 원래 INI는 {backup}에 보관했습니다 · OilSkin 패널에 ‘{name}’으로 표시됩니다 · 게임에서 F10을 누르세요.",
+                             name=name, backup=backup.name)
 
     def undo(self):
         ini = self.ini()

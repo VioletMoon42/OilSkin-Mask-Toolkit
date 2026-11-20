@@ -414,6 +414,8 @@ ENGLISH = {
     "캐릭터 슬롯 추가": "Add character slot",
     "캐릭터 슬롯을 추가했습니다. OilSkin 패널에 ‘{name}’으로 표시됩니다 · 게임에서 F10을 누르세요.":
         "Character slot added. The OilSkin panel shows it as ‘{name}’ · Press F10 in game.",
+    "캐릭터 슬롯을 추가했습니다. 원래 INI는 {backup}에 보관했습니다 · OilSkin 패널에 ‘{name}’으로 표시됩니다 · 게임에서 F10을 누르세요.":
+        "Character slot added. The original INI is kept as {backup} · The OilSkin panel shows it as ‘{name}’ · Press F10 in game.",
     "광택을 줄 텍스처를 고르세요": "Choose the texture to shine",
     "목록에서 직접 고르기": "Choose in the list",
     "위에서 텍스처를 고르면 그 텍스처를 쓰는 부위가 모두 선택됩니다.": "Pick a texture above to select every part drawn with it.",
@@ -953,6 +955,8 @@ CHINESE = {
         '添加角色栏位',
     '캐릭터 슬롯을 추가했습니다. OilSkin 패널에 ‘{name}’으로 표시됩니다 · 게임에서 F10을 누르세요.':
         '已添加角色栏位。OilSkin 面板中将显示为“{name}” · 请在游戏中按 F10。',
+    '캐릭터 슬롯을 추가했습니다. 원래 INI는 {backup}에 보관했습니다 · OilSkin 패널에 ‘{name}’으로 표시됩니다 · 게임에서 F10을 누르세요.':
+        '已添加角色栏位。原 INI 已保存为 {backup} · OilSkin 面板中将显示为“{name}” · 请在游戏中按 F10。',
     '광택을 줄 텍스처를 고르세요':
         '请选择要加光泽的贴图',
     '목록에서 직접 고르기':
