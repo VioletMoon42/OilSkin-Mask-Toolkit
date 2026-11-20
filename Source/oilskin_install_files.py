@@ -211,6 +211,14 @@ def _record(path, kind):
             relative = Path(data["mask"])
             if relative.is_absolute() or ".." in relative.parts or relative.suffix.lower() != ".dds":
                 raise ValueError
+            extra = data.get("extra", {})
+            if not isinstance(extra, dict):
+                raise ValueError
+            for name, digest in extra.items():
+                relative = Path(name)
+                if (not name or relative.is_absolute() or ".." in relative.parts or relative.suffix.lower() != ".dds"
+                        or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+                    raise ValueError
         else:
             if (type(data["created"]) is not bool or not isinstance(data["users"], list)
                     or not data["users"] or not all(isinstance(v, str) for v in data["users"])):
@@ -294,6 +302,10 @@ def _undo_kept(ini, state, current, original, outputs, *, normal):
     return f"Restored {ini} without the OilSkin lines; later edits were kept.{note}"
 
 
+def _extras(ini, state):
+    return [(_dds_path(ini, name), digest) for name, digest in state.get("extra", {}).items()]
+
+
 def _undo(ini, state, keep_edits=False):
     backup = _mask_backup(ini, state)
     if not _regular(backup) or _digest_file(backup) != state["before"]:
@@ -306,26 +318,28 @@ def _undo(ini, state, keep_edits=False):
     dds = _dds_path(ini, state["mask"])
     if not active and current != original:
         if keep_edits:
-            return _undo_kept(ini, state, current, original, [(dds, state["mask_hash"])], normal=False)
+            return _undo_kept(ini, state, current, original, [(dds, state["mask_hash"]), *_extras(ini, state)], normal=False)
         raise UndoBlocked(f"INI has later edits; preserving it: {ini}")
     try:
         exists = _verify_mask(dds, state["mask_hash"])
         refs = _refs(dds, state["mask_hash"])
     except ValueError as error:
         if keep_edits:
-            return _undo_kept(ini, state, current, original, [(dds, state["mask_hash"])], normal=False)
+            return _undo_kept(ini, state, current, original, [(dds, state["mask_hash"]), *_extras(ini, state)], normal=False)
         raise UndoBlocked(str(error)) from error
     key = _user(ini, dds)
     claimed = refs is not None and key in refs["users"]
     if active and (not claimed or not exists):
         if keep_edits:
-            return _undo_kept(ini, state, current, original, [(dds, state["mask_hash"])], normal=False)
+            return _undo_kept(ini, state, current, original, [(dds, state["mask_hash"]), *_extras(ini, state)], normal=False)
         raise UndoBlocked(f"Managed DDS or ownership record missing; inspect before undo: {dds}")
     if active:
         _write(ini, original, replace=True, expected=current)
     # On restart the INI can already be restored, and the DDS can be unlinked.
     if claimed:
         _release(ini, dds, refs, remove_owned=exists)
+    for path, digest in _extras(ini, state):
+        _forget_claim(ini, path, digest)
     _sidecar(ini, STATE_SUFFIX).unlink()
     return f"Restored {ini}. Original backup: {backup}"
 
@@ -515,7 +529,7 @@ def undo_install(ini, *, expected_legacy=None, expected_record=None, keep_edits=
             if backup is not None:
                 return _restore_legacy(ini, backup)
             return f"No managed installation for {ini}."
-        with _lock(_dds_path(ini, state["mask"])):
+        with _lock(_dds_path(ini, state["mask"])), _lock_outputs(path for path, _ in _extras(ini, state)):
             return _undo(ini, state, keep_edits)
 
 
@@ -602,13 +616,36 @@ def commit_normal(ini, original, patched, files, sources, *, mod_root=None):
     return f"Installed {len(outputs)} DDS file(s) and the normal toggle in {ini}. Original backup: {backup}"
 
 
-def commit_pair(ini, original, patched, dds, payload, *, sources=None):
-    """Install bytes for one INI. Call with an absolute or INI-relative DDS path."""
+def _publish(ini, outputs):
+    """Claim and write each output DDS that is not there yet."""
+    for path, data in outputs.items():
+        digest = _digest(data)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        exists = _verify_mask(path, digest)
+        _claim(ini, path, digest, exists)
+        if not exists:
+            try:
+                _write(path, data)
+            except FileExistsError:
+                # An external writer won the creation race; its file must survive rollback.
+                _release(ini, path, _refs(path, digest), remove_owned=False)
+                raise
+
+
+def commit_pair(ini, original, patched, dds, payload, *, sources=None, extra=None):
+    """Install bytes for one INI. Call with an absolute or INI-relative DDS path.
+
+    extra maps more INI-relative DDS names to their bytes, such as the character name picture.
+    They are owned and removed on undo like the mask.
+    """
     ini = _ini_path(ini)
     dds = _dds_path(ini, dds)
+    extra = {_dds_path(ini, name): data for name, data in (extra or {}).items()}
+    if dds in extra:
+        raise ValueError("The mask and the name picture need different DDS filenames.")
     state_path = _sidecar(ini, STATE_SUFFIX)
     mask_hash = _digest(payload)
-    with _lock(ini), _lock(dds):
+    with _lock(ini), _lock(dds), _lock_outputs(extra):
         if _normal_record(ini):
             raise ValueError(f"Undo the newer normal-detail installation before editing this mask: {ini}")
         check_sources(sources or {})
@@ -616,7 +653,9 @@ def commit_pair(ini, original, patched, dds, payload, *, sources=None):
         receipt = _record(state_path, "install")
         state = dict(version=1, kind="install", mask=dds.relative_to(ini.parent).as_posix(),
                      mask_hash=mask_hash, before=_digest(original), after=_digest(patched))
-        if (receipt is not None and original != patched and current == original
+        if extra:
+            state["extra"] = {path.relative_to(ini.parent).as_posix(): _digest(data) for path, data in extra.items()}
+        if (receipt is not None and original != patched and current == original and not extra
                 and receipt["after"] == state["before"] and receipt["mask"] == state["mask"]
                 and receipt["mask_hash"] == mask_hash):
             # More draws for the installation already recorded, with its own mask.
@@ -634,6 +673,8 @@ def commit_pair(ini, original, patched, dds, payload, *, sources=None):
             # A second planner may see the already patched INI as its input.
             if "backup_suffix" in receipt:
                 state["backup_suffix"] = receipt["backup_suffix"]
+            if original == patched and current == patched and "extra" in receipt and not extra:
+                state["extra"] = receipt["extra"]
             if original == patched and current == patched:
                 state["before"] = receipt["before"]
             if state != receipt:
@@ -644,6 +685,9 @@ def commit_pair(ini, original, patched, dds, payload, *, sources=None):
             raise ValueError(f"INI changed since the patch was prepared: {ini}")
         exists = _verify_mask(dds, mask_hash)
         refs = _refs(dds, mask_hash)
+        for path, data in extra.items():
+            _verify_mask(path, _digest(data))
+            _refs(path, _digest(data))
         if receipt:
             backup = _mask_backup(ini, receipt)
             if not _regular(backup) or _digest_file(backup) != state["before"]:
@@ -671,6 +715,7 @@ def commit_pair(ini, original, patched, dds, payload, *, sources=None):
                     raise
             elif not _verify_mask(dds, mask_hash):
                 raise ValueError(f"DDS disappeared before activation: {dds}")
+            _publish(ini, extra)
             check_sources(sources or {})
             _write(ini, patched, replace=True, expected=original)
         except BaseException:
@@ -685,3 +730,50 @@ def commit_pair(ini, original, patched, dds, payload, *, sources=None):
                 _undo(ini, state)
             raise
         return f"Installed {dds} and {ini}. Original backup: {backup}"
+
+
+def add_character_slot(ini, name_picture, char_id):
+    """Add the character slot to the newest recorded layer of an INI connected by this toolkit.
+
+    The layer's record learns the new INI bytes and the name picture, so that undo still restores
+    the INI exactly and removes the picture.
+    """
+    from oilskin_slot import add_slot, names, slot_info
+
+    ini = _ini_path(ini)
+    with _lock(ini):
+        current = ini.read_bytes()
+        if slot_info(current):
+            return f"Already has a character slot: {ini}"
+        patched = add_slot(current, char_id)
+        token = slot_info(patched)[0]
+        picture = _dds_path(ini, names(token)["picture"])
+        digest = _digest(name_picture)
+        normal = _normal_record(ini)
+        if normal:
+            path, state = _sidecar(ini, NORMAL_SUFFIX), normal
+            if not _normal_active(state, current):
+                raise ValueError(f"INI has later edits. Restore it before adding a character slot: {ini}")
+        else:
+            path = _sidecar(ini, STATE_SUFFIX)
+            state = _record(path, "install")
+            if state is None or _digest(current) != state["after"]:
+                raise ValueError(f"No active OilSkin installation of this toolkit in {ini}")
+        with _lock(picture):
+            _verify_mask(picture, digest)
+            _refs(picture, digest)
+            updated = dict(state, after=_digest(patched))
+            if normal:
+                updated["files"] = dict(state["files"], **{picture.relative_to(ini.parent).as_posix(): digest})
+                if "rebind_hash" in state:
+                    updated["rebind_hash"] = _normal_rebind_hash(patched)
+            else:
+                updated["extra"] = dict(state.get("extra", {}), **{picture.relative_to(ini.parent).as_posix(): digest})
+            _publish(ini, {picture: name_picture})
+            try:
+                _write(ini, patched, replace=True, expected=current)
+            except BaseException:
+                _forget_claim(ini, picture, digest)
+                raise
+            _write(path, _encode(updated), replace=True)
+    return f"Added a character slot to {ini}"

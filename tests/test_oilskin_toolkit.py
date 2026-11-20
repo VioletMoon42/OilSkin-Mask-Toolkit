@@ -2,7 +2,9 @@
 
 Builds throwaway mods in a temporary folder; never touches real mods.
 """
+import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -245,12 +247,16 @@ class AddDraws(ToolkitCase):
         out = self.install(mod, "--mask", "OilSkin_Body_Mask.dds", draws="2", recipe=())
         self.assertIn("Installed more draws", out)
         second = ini.read_bytes()
-        self.assertEqual(second.count(b"Begin\r\n"), 2)
+        hooks = re.compile(rb"run = CommandListOilSkinMaskTK[0-9A-F]{16}Begin\r\n")
+        self.assertEqual(len(hooks.findall(second)), 2)
+        # Each connected draw is wrapped by the character slot, one slot for the INI.
+        self.assertEqual(len(re.findall(rb"run = CommandListOilSkinSlotTK[0-9A-F]{16}Begin\r\n", second)), 2)
+        self.assertEqual(second.count(b"OilSkinMaskToolkit slot begin"), 1)
         self.assertEqual(second.count(b"OilSkinMaskToolkit v3 begin"), 1)
         # Selecting a connected draw again changes nothing; a third joins the other arm of the toggle.
         self.install(mod, "--mask", "OilSkin_Body_Mask.dds", draws="1,2,3", recipe=())
         third = ini.read_bytes()
-        self.assertEqual(third.count(b"Begin\r\n"), 3)
+        self.assertEqual(len(hooks.findall(third)), 3)
         code, out = cli(mod, "--ini", "Body.ini", "--undo")
         self.assertEqual(code, 0, out)
         self.assertEqual(ini.read_bytes(), original)
@@ -263,7 +269,9 @@ class AddDraws(ToolkitCase):
         self.install(a, draws="1,3")
         self.install(b, draws="3")
         self.install(b, "--mask", "OilSkin_Body_Mask.dds", draws="1", recipe=())
-        self.assertEqual((a / "Body.ini").read_bytes(), (b / "Body.ini").read_bytes())
+        # Two separate mods are two characters; apart from that number the INIs match.
+        number = re.compile(rb"char_id = \d+")
+        self.assertEqual(number.sub(b"", (a / "Body.ini").read_bytes()), number.sub(b"", (b / "Body.ini").read_bytes()))
 
     def test_a_different_mask_is_still_refused(self):
         mod = self.tmp / "mod"
@@ -297,7 +305,9 @@ class LegacyEncodings(ToolkitCase):
                     self.assertEqual(code, 0, out)
                     self.assertIn(label, out)
                     self.install(mod)
-                    self.assertTrue(ini.read_bytes().startswith(original[:200]))
+                    # Only the toolkit's own lines were added; everything else keeps its bytes.
+                    from oilskin_unpatch import strip_hooks
+                    self.assertEqual(strip_hooks(ini.read_bytes(), original), original)
                     code, out = cli(mod, "--ini", "Body.ini", "--undo")
                     self.assertEqual(code, 0, out)
                 self.assertEqual(ini.read_bytes(), original)
@@ -468,6 +478,164 @@ class CommandLists(ToolkitCase):
         code, out = cli(mod, "--ini", "Body.ini", "--draws", hair, *RECIPE, "--effect", "normal", "--apply")
         self.assertEqual(code, 2, out)
         self.assertEqual(ini.read_bytes(), before)
+
+
+class CharacterSlots(ToolkitCase):
+    """The OilSkin panel can save a look for one character mod (shared FX with character slots)."""
+
+    def slot(self, ini):
+        from oilskin_slot import slot_info
+        return slot_info(ini.read_bytes())
+
+    def test_install_wraps_each_hook_and_undo_removes_everything(self):
+        for constants in (True, False):
+            with self.subTest(constants=constants):
+                mod = self.tmp / f"c{constants}"
+                ini = make_mod(mod, constants=constants)
+                original = ini.read_bytes()
+                self.install(mod, "--panel-name", "시그리드 · 체육복", draws="1,2")
+                text = ini.read_bytes().decode("utf-8")
+                token, number, picture = self.slot(ini)
+                self.assertTrue(1 <= number <= 9_999_999)
+                lines = [line.strip() for line in text.splitlines()]
+                for i, line in enumerate(lines):
+                    if line == f"run = CommandListOilSkinMaskTK{token}Begin":
+                        self.assertEqual(lines[i - 1], f"run = CommandListOilSkinSlotTK{token}Begin")
+                        self.assertTrue(lines[i + 1].startswith("drawindexed"))
+                        self.assertEqual(lines[i + 2], f"run = CommandListOilSkinMaskTK{token}End")
+                        self.assertEqual(lines[i + 3], f"run = CommandListOilSkinSlotTK{token}End")
+                self.assertEqual(text.count(f"run = CommandListOilSkinSlotTK{token}Begin"), 2)
+                self.assertEqual(text.count(f"global persist $oilskin_style_tk{token} = -1"), 1)
+                self.assertEqual(text.count("[Constants]"), 1)
+                # The gloss block itself is unchanged from 3.1.
+                self.assertIn("if $\\KatFXMatcap\\oilSkin != 0 && $\\KatFXMatcap\\oilStrength > 0", text)
+                with Image.open(mod / picture) as image:
+                    self.assertEqual(image.size, (394, 52))
+                    self.assertEqual(image.mode, "RGBA")
+                    self.assertIsNotNone(image.getchannel("A").getbbox())
+                record = json.loads((mod / "Body.ini.oilskin-mask.json").read_text(encoding="utf-8"))
+                self.assertEqual(list(record["extra"]), [picture])
+                code, out = cli(mod, "--ini", "Body.ini", "--undo")
+                self.assertEqual(code, 0, out)
+                self.assertEqual(ini.read_bytes(), original)
+                self.assertEqual(self.leftovers(mod), [])
+
+    def test_no_slot(self):
+        mod = self.tmp / "mod"
+        ini = make_mod(mod)
+        self.install(mod, "--no-slot")
+        self.assertIsNone(self.slot(ini))
+        self.assertNotIn(b"OilSkinSlot", ini.read_bytes())
+        self.assertEqual(sorted(p.name for p in mod.glob("OilSkin_Name_*")), [])
+
+    def test_slot_for_a_mod_connected_before(self):
+        mod = self.tmp / "mod"
+        ini = make_mod(mod)
+        original = ini.read_bytes()
+        self.install(mod, "--no-slot", draws="1")
+        older = ini.read_bytes()
+        code, out = cli(mod, "--ini", "Body.ini", "--add-slot", "--panel-name", "Rina")
+        self.assertEqual(code, 0, out)
+        self.assertIsNotNone(self.slot(ini))
+        code, out = cli(mod, "--ini", "Body.ini", "--add-slot")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Already", out)
+        # Parts added later join the slot as well.
+        out = self.install(mod, "--mask", "OilSkin_Body_Mask.dds", draws="2", recipe=())
+        self.assertIn("Installed more draws", out)
+        token = self.slot(ini)[0]
+        self.assertEqual(ini.read_bytes().count(f"run = CommandListOilSkinSlotTK{token}End".encode()), 2)
+        code, out = cli(mod, "--ini", "Body.ini", "--undo")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(ini.read_bytes(), original)
+        self.assertEqual(self.leftovers(mod), [])
+        self.assertNotEqual(older, original)
+
+    def test_slot_over_a_normal_layer(self):
+        mod = self.tmp / "mod"
+        ini = make_mod(mod)
+        original = ini.read_bytes()
+        self.install(mod, "--no-slot")
+        masked = ini.read_bytes()
+        self.install(mod, "--effect", "normal")
+        code, out = cli(mod, "--ini", "Body.ini", "--add-slot")
+        self.assertEqual(code, 0, out)
+        picture = self.slot(ini)[2]
+        code, out = cli(mod, "--ini", "Body.ini", "--undo")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(ini.read_bytes(), masked)
+        self.assertFalse((mod / picture).exists())
+        code, out = cli(mod, "--ini", "Body.ini", "--undo")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(ini.read_bytes(), original)
+        self.assertEqual(self.leftovers(mod), [])
+
+    def test_keep_edits_removes_the_slot_lines(self):
+        mod = self.tmp / "mod"
+        ini = make_mod(mod)
+        original = ini.read_bytes()
+        self.install(mod)
+        ini.write_bytes(edit_like_a_user(ini.read_bytes()))
+        code, out = cli(mod, "--ini", "Body.ini", "--undo", "--keep-edits")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(ini.read_bytes(), edit_like_a_user(original))
+        self.assertEqual(self.leftovers(mod), [])
+
+    def test_two_inis_of_one_mod_are_one_character(self):
+        mod = self.tmp / "mod"
+        make_mod(mod)
+        sub = mod / "Face"
+        make_mod(sub)
+        self.install(mod)
+        code, out = cli(mod, "--ini", "Face/Body.ini", "--draws", "1", "--grid", "2x2", "--cells", "1",
+                        "--diffuse", "Face/BodyDiffuse.dds", "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.slot(mod / "Body.ini")[1], self.slot(sub / "Body.ini")[1])
+
+
+class ManualSlots(unittest.TestCase):
+    """Hand-written OilSkin lines (direct calls, or guarded lists of the mod's own) get a slot too."""
+
+    INLINE = ("[Constants]\nglobal $cloth = 0\n\n[TextureOverrideBody]\nif $cloth == 0\n"
+              "    run = CommandList\\KatFXMatcap\\OilSkin\n    drawindexed = 100, 0, 0\n"
+              "    run = CommandList\\KatFXMatcap\\Clear\nendif\ndrawindexed = 50, 100, 0\n")
+    GUARDED = ("[TextureOverrideBody]\nrun = CommandListMyBodyOilBegin\ndrawindexed = 100, 0, 0\n"
+               "run = CommandListMyOilEnd\ndrawindexed = 50, 100, 0\n\n[CommandListMyBodyOilBegin]\n"
+               "if $\\KatFXMatcap\\oilSkin != 0\n    ps-t126 = ResourceMyMask\n"
+               "    run = CommandList\\KatFXMatcap\\OilSkinMasked\nendif\n\n[CommandListMyOilEnd]\n"
+               "if $\\KatFXMatcap\\oilSkin != 0\n    run = CommandList\\KatFXMatcap\\Clear\nendif\n")
+
+    def test_wraps_each_start_and_undo_restores_the_ini(self):
+        from oilskin_slot import add_manual_slot, slot_info
+        from oilskin_unpatch import _drop_slot
+        from oilskin_ini_patch import _decode, _lines
+
+        token = "0123456789ABCDEF"
+        for name, text in (("inline", self.INLINE), ("guarded", self.GUARDED)):
+            for newline in ("\n", "\r\n"):
+                with self.subTest(name=name, newline=repr(newline)):
+                    source = text.replace("\n", newline).encode("utf-8")
+                    patched = add_manual_slot(source, 42, token)
+                    self.assertEqual(slot_info(patched)[:2], (token, 42))
+                    self.assertEqual(add_manual_slot(patched, 42, token), patched)
+                    lines = [line.strip() for line in patched.decode("utf-8").splitlines()]
+                    begin = lines.index(f"run = CommandListOilSkinSlotTK{token}Begin")
+                    end = lines.index(f"run = CommandListOilSkinSlotTK{token}End")
+                    self.assertIn("OilSkin" if name == "inline" else "OilBegin", lines[begin + 1])
+                    self.assertIn("Clear" if name == "inline" else "OilEnd", lines[end - 1])
+                    self.assertEqual(sum(line.startswith("run = CommandListOilSkinSlotTK") for line in lines), 2)
+                    if name == "guarded":  # the mod's own lists are untouched
+                        own = patched.decode("utf-8").split("[CommandListMyBodyOilBegin]")[1]
+                        self.assertNotIn("OilSkinSlot", own.split("; OilSkinMaskToolkit slot begin")[0])
+                    _, _, decoded = _decode(patched)
+                    restored = "".join(_drop_slot(_lines(decoded)))
+                    self.assertEqual(restored.rstrip("\r\n"), source.decode("utf-8").rstrip("\r\n"))
+
+    def test_refuses_an_ini_without_oilskin(self):
+        from oilskin_slot import add_manual_slot
+
+        with self.assertRaises(ValueError):
+            add_manual_slot(b"[TextureOverrideBody]\ndrawindexed = 1, 0, 0\n", 1, "0123456789ABCDEF")
 
 
 if __name__ == "__main__":

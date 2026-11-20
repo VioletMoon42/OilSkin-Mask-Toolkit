@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
-__version__ = "3.1.0"  # Shown in window titles, --version and error reports.
+__version__ = "3.2.0"  # Shown in window titles, --version and error reports.
 
 
 def _preference_path():
@@ -410,6 +410,10 @@ ENGLISH = {
     "이미 광택이 연결된 INI입니다. 부위를 더 체크하면 같은 마스크로 추가합니다.":
         "This INI already has shine connected. Check more parts to add them with the same mask.",
     "광택 연결됨": "shine connected",
+    "패널에 표시할 이름": "Name in the panel",
+    "캐릭터 슬롯 추가": "Add character slot",
+    "캐릭터 슬롯을 추가했습니다. OilSkin 패널에 ‘{name}’으로 표시됩니다 · 게임에서 F10을 누르세요.":
+        "Character slot added. The OilSkin panel shows it as ‘{name}’ · Press F10 in game.",
     "광택을 줄 텍스처를 고르세요": "Choose the texture to shine",
     "목록에서 직접 고르기": "Choose in the list",
     "위에서 텍스처를 고르면 그 텍스처를 쓰는 부위가 모두 선택됩니다.": "Pick a texture above to select every part drawn with it.",
@@ -943,6 +947,12 @@ CHINESE = {
         '此 INI 已经连接了光泽。再勾选其他部位，会用同一张遮罩追加。',
     '광택 연결됨':
         '已连接光泽',
+    '패널에 표시할 이름':
+        '面板中显示的名称',
+    '캐릭터 슬롯 추가':
+        '添加角色栏位',
+    '캐릭터 슬롯을 추가했습니다. OilSkin 패널에 ‘{name}’으로 표시됩니다 · 게임에서 F10을 누르세요.':
+        '已添加角色栏位。OilSkin 面板中将显示为“{name}” · 请在游戏中按 F10。',
     '광택을 줄 텍스처를 고르세요':
         '请选择要加光泽的贴图',
     '목록에서 직접 고르기':

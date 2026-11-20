@@ -18,9 +18,10 @@ from create_oilskin_body_mask import (
 )
 from oilskin_draw_mask import bake_draws, scan_draws
 from oilskin_mask_dds import game_mask, read_coverage, selection_payload
-from oilskin_ini_patch import ExistingHookError, _decode, _lines, plan_ini
+from oilskin_ini_patch import MARK, ExistingHookError, _decode, _lines, plan_ini
 from oilskin_normal import DEFAULT_NORMAL_KEY, NormalPartsError
-from oilskin_install_files import UndoBlocked, check_sources, commit_normal, commit_pair, undo_install
+from oilskin_install_files import UndoBlocked, add_character_slot, check_sources, commit_normal, commit_pair, undo_install
+from oilskin_slot import character_id, default_name, name_picture, slot_info
 from oilskin_i18n import Message, __version__, tr
 
 
@@ -99,6 +100,8 @@ class Plan:
     normal_sources: dict = field(default_factory=dict)
     source_hashes: dict = field(default_factory=dict)
     mask_patch: bytes | None = None
+    slot_id: int | None = None  # character number of the panel's character slot
+    extra: dict = field(default_factory=dict)  # new name picture: {filename: DDS bytes}
 
     @property
     def diff(self):
@@ -120,7 +123,7 @@ class Plan:
         current = self.ini.read_bytes()
         if current == self.original and self.effect != "normal":
             draws = selected_draws(self.root, self.ini, self.draw_ids)
-            checked = plan_ini(self.ini, current, draws, self.dds, mod_root=self.root)
+            checked = plan_ini(self.ini, current, draws, self.dds, mod_root=self.root, slot=self.slot_id)
             if checked != (self.mask_patch if self.mask_patch is not None else self.patched):
                 raise ValueError("The mod changed since preview. Review the patch again.")
         if self.effect != "mask":
@@ -136,12 +139,17 @@ class Plan:
                          for name in self.normal_sources}
             if self.effect == "both":
                 files[self.dds.name] = self.payload
+                files.update(self.extra)
             return commit_normal(self.ini, self.original, self.patched, files, self.source_hashes, mod_root=self.root)
-        return commit_pair(self.ini, self.original, self.patched, self.dds, self.payload, sources=self.source_hashes)
+        return commit_pair(self.ini, self.original, self.patched, self.dds, self.payload, sources=self.source_hashes,
+                           extra=self.extra)
 
 
 def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.dds", effect="mask",
-              normal_key=DEFAULT_NORMAL_KEY, normal_intensity=20, mask_source=None):
+              normal_key=DEFAULT_NORMAL_KEY, normal_intensity=20, mask_source=None,
+              character_slot=True, panel_name=None):
+    """character_slot: let the OilSkin panel save a look for this character (shared FX with
+    character slots). panel_name is the name it shows, by default the mod folder name."""
     root = Path(root).resolve(strict=True)
     ini = active_ini(root, ini)
     if effect not in ("mask", "normal", "both"):
@@ -159,12 +167,21 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
     draws = selected_draws(root, ini, draw_ids)
     ids = tuple(d.id for d in draws)
     patched = original
+    slot_id = None
+    extra = {}
     if effect != "normal":
         exported = game_mask(mask_bytes)
         if source == dds and exported != mask_bytes:
             dds = dds.with_name(dds.stem + "_sRGB.dds")
         mask_bytes = exported
-        patched = plan_ini(ini, original, draws, dds, mod_root=root)
+        # A gloss connected before the slots existed gets its slot from add_character_slot,
+        # so that adding parts keeps matching its installation record.
+        fresh = MARK not in _decode(original)[2]
+        slot_id = character_id(root, ini) if character_slot and fresh else None
+        patched = plan_ini(ini, original, draws, dds, mod_root=root, slot=slot_id)
+        info = slot_info(patched)
+        if info and not slot_info(original):
+            extra[info[2]] = name_picture(panel_name or default_name(root, ini))
         if effect == "both" and patched == original:
             raise ExistingHookError("managed", ini, "This OilSkin mask is already connected. "
                                     "Choose the normal toggle only to keep the existing gloss.")
@@ -174,7 +191,12 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
             with dds.open("rb") as stream:
                 if hashlib.file_digest(stream, "sha256").digest() != hashlib.sha256(mask_bytes).digest():
                     raise ValueError(f"Another DDS exists at {dds}. Choose a different mask filename or undo the prior install.")
-    plan = Plan(root, ini, dds, ids, original, patched, mask_bytes, effect, normal_key, normal_intensity)
+    for name, contents in extra.items():
+        path = ini.parent / name
+        if path.is_file() and path.read_bytes() != contents:
+            raise ValueError(f"Another file uses the name picture filename. Preserving it: {path}")
+    plan = Plan(root, ini, dds, ids, original, patched, mask_bytes, effect, normal_key, normal_intensity,
+                slot_id=slot_id, extra=extra)
     if source is not None:
         plan.source_hashes[source] = source_hash
     if effect != "mask":
@@ -252,6 +274,10 @@ def main(argv=None):
     parser.add_argument("--effect", choices=("mask", "normal", "both"), help="install the OilSkin mask, a detail-normal toggle, or both (default: mask)")
     parser.add_argument("--normal-key", help=f"3DMigoto key for the normal toggle (default: {DEFAULT_NORMAL_KEY})")
     parser.add_argument("--normal-intensity", type=int, help="normal detail noise strength from 0 to 100 (default: 20)")
+    parser.add_argument("--panel-name", help="name of this character in the OilSkin panel (default: the mod folder name)")
+    parser.add_argument("--no-slot", action="store_true", help="do not add the character slot of the OilSkin panel")
+    operation.add_argument("--add-slot", action="store_true",
+                           help="add the character slot to an INI this toolkit already connected")
     recipe = parser.add_mutually_exclusive_group()
     recipe.add_argument("--mask", type=Path, help="bind an existing DDS skin mask")
     recipe.add_argument("--edit", action="store_true", help="select skin in the visual atlas editor")
@@ -283,6 +309,8 @@ def main(argv=None):
         parser.error("--list, --undo and --gui accept only a mod and an optional --ini")
     if args.keep_edits and not args.undo:
         parser.error("--keep-edits requires --undo.")
+    if args.add_slot and (args.draws or recipe_given or args.effect or args.no_slot):
+        parser.error("--add-slot accepts only a mod, an optional --ini and --panel-name.")
     if args.effect and (args.mod is None or not args.draws):
         parser.error("--effect requires a target mod/INI and one or more --draws.")
     try:
@@ -298,7 +326,7 @@ def main(argv=None):
         root = target if target.is_dir() else target.parent
         ini = args.ini if target.is_dir() else target
         ini = active_ini(root, ini) if ini is not None else None
-        if args.gui or not (args.list or args.undo or args.apply or args.draws or recipe_given or args.effect):
+        if args.gui or not (args.list or args.undo or args.add_slot or args.apply or args.draws or recipe_given or args.effect):
             from oilskin_install_ui import launch_install_ui
             launch_install_ui(root, ini)
             return
@@ -312,6 +340,9 @@ def main(argv=None):
             return
         if ini is None:
             parser.error("Specify --ini for the target shown by --list, or give the INI path as the input.")
+        if args.add_slot:
+            print(add_character_slot(ini, name_picture(args.panel_name or default_name(root, ini)), character_id(root, ini)))
+            return
         if args.undo:
             try:
                 print(undo_install(ini, keep_edits=args.keep_edits))
@@ -338,12 +369,15 @@ def main(argv=None):
             return
         plan = make_plan(root, ini, args.draws, payload, mask_name=args.mask_name, mask_source=args.mask,
                          effect=args.effect or "mask", normal_key=args.normal_key or DEFAULT_NORMAL_KEY,
-                         normal_intensity=20 if args.normal_intensity is None else args.normal_intensity)
+                         normal_intensity=20 if args.normal_intensity is None else args.normal_intensity,
+                         character_slot=not args.no_slot, panel_name=args.panel_name)
         if plan.original != original:
             raise ValueError("INI changed during mask generation. List the draws again.")
         print(f"INI: {ini}\nDraw IDs: {plan.draw_ids}")
         if plan.effect != "normal":
             print(f"Mask DDS: {plan.dds}")
+        for name in plan.extra:
+            print(f"Panel name picture: {ini.parent / name}")
         if plan.normal_files:
             print(f"Normal toggle key: {plan.normal_key}")
             print(f"Normal detail intensity: {plan.normal_intensity}%")

@@ -287,12 +287,14 @@ def _check_fx(ini, ranges, namespace, positions, allowed, mod_root):
         raise conflict
 
 
-def plan_ini(ini, source, selected_draws, mask, *, mod_root=None):
+def plan_ini(ini, source, selected_draws, mask, *, mod_root=None, slot=None):
     """Return proposed INI bytes. Draw.line is 1-based, from scanning this INI version.
 
     mask may be absolute, or relative to ini.parent. All calls stay in the
     original draw's current conditional branch, directly adjacent to that draw.
     Supply mod_root to check named command lists in active sibling INIs as well.
+    slot is a character number: also add the character slot (oilskin_slot). An INI
+    that already has a slot keeps it, and newly connected draws join it.
     """
     ini = Path(ini).resolve()
     path = Path(mask)
@@ -351,7 +353,9 @@ def plan_ini(ini, source, selected_draws, mask, *, mod_root=None):
         hooked = {i + 1 for i in begins}
         if ends != {i + 1 for i in hooked} or not all(i < len(lines) and DRAW.fullmatch(_code(lines[i])) for i in hooked):
             raise error
-        _check_fx(ini, ranges, namespace, positions, begins | ends, mod_root)
+        slot_names = {f"run = commandlistoilskinslottk{token}{part}".casefold() for part in ("begin", "end")}
+        slots = {i for i, line in enumerate(lines) if re.sub(r"\s*=\s*", " = ", _code(line)).casefold() in slot_names}
+        _check_fx(ini, ranges, namespace, positions, begins | ends | slots, mod_root)
         # Keep every connected draw and wrap only the newly selected ones.
         positions = positions - hooked
         if not positions:
@@ -382,4 +386,8 @@ def plan_ini(ini, source, selected_draws, mask, *, mod_root=None):
         if not output[-1].endswith(("\r", "\n")):
             output.append(newline)
         output.extend((newline, newline.join(definitions), newline))
-    return bom + "".join(output).encode(encoding)
+    result = bom + "".join(output).encode(encoding)
+    from oilskin_slot import SLOT_MARK, add_slot
+    if slot is not None or SLOT_MARK in text:
+        result = add_slot(result, slot)
+    return result

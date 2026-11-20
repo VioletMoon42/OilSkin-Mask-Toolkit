@@ -51,6 +51,35 @@ def _drop_mask(lines):
     return kept
 
 
+def _drop_slot(lines):
+    """Remove the character slot block, the lines around each hook and the two persist variables."""
+    from oilskin_slot import SLOT_MARK
+
+    markers = [i for i, line in enumerate(lines) if line.strip().startswith(SLOT_MARK)]
+    if not markers:
+        if any("oilskinslottk" in _code(line).casefold() or "$oilskin_style_tk" in _code(line).casefold()
+               for line in lines):
+            raise _unclear()
+        return lines
+    if len(markers) != 2:
+        raise _unclear()
+    first, last = markers
+    begin = re.fullmatch(re.escape(SLOT_MARK) + r"begin ([0-9A-F]{16})", lines[first].strip())
+    if not begin or lines[last].strip() != f"{SLOT_MARK}end {begin[1]}":
+        raise _unclear()
+    token = begin[1].casefold()
+    call = re.compile(rf"(?:pre\s+|post\s+)?run\s*=\s*commandlistoilskinslottk{token}(?:begin|end)")
+    variable = re.compile(rf"global\s+persist\s+\$oilskin_(?:style|strength)_tk{token}\s*=\s*-1")
+    start = first - 1 if first and _blank(lines[first - 1]) else first
+    kept = [line for i, line in enumerate(lines)
+            if not start <= i <= last and not call.fullmatch(_code(line).casefold())
+            and not variable.fullmatch(_code(line).casefold())]
+    if any(f"oilskinslottk{token}" in _code(line).casefold() or f"_tk{token}" in _code(line).casefold()
+           for line in kept):
+        raise _unclear()
+    return kept
+
+
 def _drop_normal(lines, original_sections):
     out = []
     depth = 0
@@ -104,10 +133,15 @@ def strip_hooks(current, original, *, normal=False):
     original is the INI as it was before that layer. A mask layer removes the
     marked gloss hook. A normal layer removes the detail toggle, and also the
     gloss hook when both were installed together (original has no hook).
+    A character slot added with or after that layer goes too.
     """
+    from oilskin_slot import SLOT_MARK
+
     bom, encoding, text = _decode(current)
     before = _decode(original)[2]
     lines = _lines(text)
+    if SLOT_MARK not in before:
+        lines = _drop_slot(lines)
     if normal:
         sections = {name for name in map(_section, _lines(before)) if name is not None}
         lines = _drop_normal(lines, sections)

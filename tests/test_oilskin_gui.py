@@ -100,6 +100,33 @@ class Gui(unittest.TestCase):
         self.assertIn("Python " + sys.version.split()[0], report)
 
 
+    def test_new_connection_gets_a_character_slot_with_the_typed_name(self):
+        from oilskin_slot import slot_info
+        self.assertEqual(self.app.panel_name.get(), "mod")
+        self.app.panel_name.set("시그리드 · 체육복")
+        self.preview_and_apply()
+        token, _, picture = slot_info(self.ini.read_bytes())
+        self.assertTrue((self.mod / picture).is_file())
+        self.assertTrue(self.app.slot_button.instate(["disabled"]))
+
+    def test_older_connection_gets_its_slot_from_the_button(self):
+        from oilskin_slot import slot_info
+        original = self.ini.read_bytes()
+        code, out = cli(self.mod, "--ini", "Body.ini", "--draws", "1", "--mask", "Mask.dds", "--no-slot", "--apply")
+        self.assertEqual(code, 0, out)
+        self.app.load_draws()
+        self.assertFalse(self.app.slot_button.instate(["disabled"]))
+        self.app.panel_name.set("Rina")
+        with mock.patch.object(messagebox, "showerror") as shown:
+            self.app.add_slot()
+            self.assertFalse(shown.called, shown.call_args)
+        self.assertIsNotNone(slot_info(self.ini.read_bytes()))
+        self.assertTrue(self.app.slot_button.instate(["disabled"]))
+        self.assertEqual(self.app.panel_name.get(), "Rina")
+        with mock.patch.object(messagebox, "askyesno", return_value=True):
+            self.app.undo()
+        self.assertEqual(self.ini.read_bytes(), original)
+
     def test_connected_parts_stay_marked_under_a_detail_layer(self):
         self.app.effect.set("both")
         self.preview_and_apply(ids=(1, 2))

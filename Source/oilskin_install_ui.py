@@ -11,11 +11,13 @@ from create_oilskin_body_mask import dds_resources
 from oilskin_draw_mask import ini_paths
 from oilskin_flow import analyze, texture_groups
 from oilskin_ini_patch import ExistingHookError, hooked_lines
-from oilskin_install_files import UndoBlocked, can_undo, ini_backup_path, installed_mask, rollback_preview, undo_install
+from oilskin_install_files import (UndoBlocked, add_character_slot, can_undo, ini_backup_path, installed_mask,
+                                   rollback_preview, undo_install)
 from oilskin_mask_editor import select_mask
 from oilskin_mask_dds import read_coverage, selection_payload
 from oilskin_mod_install import list_draws, make_plan, prepare_mask
 from oilskin_normal import DEFAULT_NORMAL_KEY, NormalPartsError
+from oilskin_slot import character_id, default_name, name_picture, slot_info
 from oilskin_i18n import Message, __version__, install_warning, tr
 from oilskin_ui_style import WindowLanguage, configure_window
 from oilskin_viewport import AtlasViewport, wheel_steps
@@ -147,6 +149,7 @@ class InstallWindow:
         self.mode = tk.StringVar(window, "edit")
         self.source = tk.StringVar(window)
         self.mask_name = tk.StringVar(window, "OilSkin_Body_Mask.dds")
+        self.panel_name = tk.StringVar(window)
         self.effect = tk.StringVar(window, "mask")
         self.normal_key = tk.StringVar(window, DEFAULT_NORMAL_KEY)
         self.normal_intensity = tk.StringVar(window, "20")
@@ -177,6 +180,7 @@ class InstallWindow:
         self.mode.trace_add("write", self.update_mode)
         self.source.trace_add("write", self.update_mode)
         self.mask_name.trace_add("write", self.invalidate)
+        self.panel_name.trace_add("write", self.invalidate)
         self.normal_key.trace_add("write", self.invalidate)
         self.intensity_slider.trace_add("write", self.slide_intensity)
         self.normal_intensity.trace_add("write", self.intensity_changed)
@@ -234,6 +238,11 @@ class InstallWindow:
         self.inis.bind("<<ComboboxSelected>>", lambda _: self.load_draws())
         self.open_ini_button = ttk.Button(files, textvariable=self.ui.var("INI 열기…"), command=self.choose_ini)
         self.open_ini_button.grid(row=1, column=2, padx=(8, 0), sticky="ew")
+        # The OilSkin panel shows this name when the character is on screen (character slots).
+        ttk.Label(files, textvariable=self.ui.var("패널에 표시할 이름"), style="SurfaceTitle.TLabel").grid(row=2, column=0, sticky="w")
+        ttk.Entry(files, textvariable=self.panel_name).grid(row=2, column=1, sticky="ew")
+        self.slot_button = ttk.Button(files, textvariable=self.ui.var("캐릭터 슬롯 추가"), command=self.add_slot)
+        self.slot_button.grid(row=2, column=2, padx=(8, 0), sticky="ew")
         # The first thing to do on this page: one button per set of parts that share color textures.
         picker = ttk.Frame(page, style="Surface.TFrame", padding=(12, 9))
         picker.grid(row=1, column=0, sticky="ew", pady=(7, 0))
@@ -576,8 +585,10 @@ class InstallWindow:
         self.undo_button.state(["disabled"])
         self.review_undo.state(["disabled"])
         self.backup_button.state(["!disabled"] if self.ini_name.get() else ["disabled"])
+        self.slot_button.state(["disabled"])
         if self.ini_name.get():
             ini = self.ini()
+            self.panel_name.set(default_name(self.root, ini))
             if can_undo(ini):
                 self.undo_button.state(["!disabled"])
                 self.review_undo.state(["!disabled"])
@@ -597,6 +608,8 @@ class InstallWindow:
                     self.message.set("위에서 텍스처를 고르면 그 텍스처를 쓰는 부위가 모두 선택됩니다.")
                 connected = hooked_lines(snapshot)
                 self.hooked = {d.id for d in rows if d.line in connected}
+                if self.hooked and can_undo(ini) and not slot_info(snapshot):
+                    self.slot_button.state(["!disabled"])
                 mask = installed_mask(ini) if self.hooked else None
                 if mask is not None:
                     # More parts can join the recorded installation only with its own mask.
@@ -833,7 +846,8 @@ class InstallWindow:
                                      mask_name=self.mask_name.get().strip() or "OilSkin_Body_Mask.dds",
                                      effect=self.effect.get(), normal_key=self.normal_key.get().strip(),
                                      normal_intensity=20 if self.effect.get() == "mask" else self.noise_value(),
-                                     mask_source=self.source_stamp[0] if self.source_stamp else None)
+                                     mask_source=self.source_stamp[0] if self.source_stamp else None,
+                                     panel_name=self.panel_name.get().strip() or None)
                     break
                 except NormalPartsError as exc:
                     if ini.read_bytes() != self.shown_bytes:
@@ -994,6 +1008,19 @@ class InstallWindow:
                 self.message.set("INI·백업 폴더    {path}", path=ini.parent)
         except (OSError, ValueError, RuntimeError) as exc:
             self.error("백업 폴더 열기", exc)
+
+    def add_slot(self):
+        """Give an INI connected before the character slots its slot in the OilSkin panel."""
+        ini = self.ini()
+        name = self.panel_name.get().strip() or default_name(self.root, ini)
+        try:
+            add_character_slot(ini, name_picture(name), character_id(self.root, ini))
+        except (OSError, ValueError) as exc:
+            self.error("캐릭터 슬롯 추가", exc)
+            return
+        self.load_draws()
+        self.panel_name.set(name)
+        self.message.set("캐릭터 슬롯을 추가했습니다. OilSkin 패널에 ‘{name}’으로 표시됩니다 · 게임에서 F10을 누르세요.", name=name)
 
     def undo(self):
         ini = self.ini()
