@@ -144,6 +144,9 @@ def add_slot(source, char_id):
 
 _OIL_CALL = re.compile(r"commandlist\\(?:katfxmatcap|katmatcapfx)\\oilskin(?:masked)?")
 _CLEAR_CALL = re.compile(r"commandlist\\(?:katfxmatcap|katmatcapfx)\\clear")
+_IF = re.compile(r"if\b", re.I)
+_ELSE = re.compile(r"(?:else|elif)\b", re.I)
+_ENDIF = re.compile(r"endif\b", re.I)
 
 
 def has_gloss(source):
@@ -192,18 +195,34 @@ def add_manual_slot(source, char_id, token):
             return "clear"
         return None
 
+    # End must run whenever Begin ran, so only a Clear in the same if branch counts. Without one,
+    # a direct OilSkin call has already bound the look and End follows it; a call of the mod's own
+    # list goes on to the end of the branch, so a guard in the mod's clearing list still sees
+    # this character's look.
     begins, ends = set(), set()
     for i in range(len(lines)):
         if kind(i) != "start":
             continue
         begins.add(i)
-        end = i
+        end = last = i
+        depth = 0
         for j in range(i + 1, len(lines)):
+            code = _code(lines[j]).strip()
             if section_of[j] != section_of[i] or kind(j) == "start":
                 break
-            if kind(j) == "clear":
-                end = j
+            if depth == 0 and (_ELSE.match(code) or _ENDIF.match(code)):
                 break
+            if _IF.match(code):
+                depth += 1
+            elif _ENDIF.match(code):
+                depth -= 1
+            if depth == 0 and kind(j) == "clear":
+                end = last = j
+                break
+            if depth == 0 and code:
+                last = j
+        if end == i and not _OIL_CALL.fullmatch(_run(_code(lines[i])) or ""):
+            end = last
         ends.add(end)
     if not begins:
         raise ValueError("No OilSkin call found in this INI.")
@@ -240,8 +259,27 @@ def _ini_files(root):
 
 
 def character_id(root, ini=None):
-    """The number of this character mod: the one another INI of the mod already uses, or a new one."""
-    for path in _ini_files(root or Path(ini).parent):
+    """The number of this character mod: the one another INI of the mod uses, or a new one.
+
+    Searched: the INI's folder with its subfolders, and the INIs directly in each folder above it
+    up to the opened folder. Sibling folders are not, so mods side by side in an opened collection
+    folder get numbers of their own.
+    """
+    def candidates():
+        if not ini:
+            yield from _ini_files(root)
+            return
+        here = Path(ini).resolve().parent
+        yield from _ini_files(here)
+        top = Path(root).resolve() if root else here
+        if here.is_relative_to(top):
+            for folder in here.parents:
+                if not folder.is_relative_to(top):
+                    break
+                yield from sorted(p for p in folder.iterdir() if p.is_file() and not p.is_symlink()
+                                  and p.suffix.casefold() == ".ini" and not p.name.casefold().startswith("disabled"))
+
+    for path in candidates():
         try:
             info = slot_info(path.read_bytes())
         except (OSError, ValueError):

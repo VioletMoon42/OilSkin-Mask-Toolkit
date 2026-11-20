@@ -11,6 +11,7 @@ The window title and `Apply_OilSkin_Mod.py --version` show the version in use.
 - **패널에 표시할 이름**을 1번 탭에서 정합니다. 기본값은 모드 폴더 이름이며, 툴킷이 INI 옆에 이름표 그림(`OilSkin_Name_*.dds`)을 만듭니다. 복구하면 함께 지워집니다.
 - **이미 연결한 모드**는 1번 탭의 ‘캐릭터 슬롯 추가’로 슬롯만 덧붙입니다. 광택 연결은 그대로이고, ‘이 INI 복구…’도 그대로 동작합니다.
 - **직접 연결했거나 적용 뒤 고친 INI**에도 ‘캐릭터 슬롯 추가’가 됩니다. OilSkin 줄이 있는 INI면 툴킷 설치 기록이 없어도 슬롯을 넣고, 넣기 전 INI를 `.pre-oilskin-slot.bak`으로 보관합니다.
+- 캐릭터 번호는 INI가 있는 폴더(하위 폴더 포함)와 그 위 폴더에 바로 있는 INI에서만 이어받습니다. 여러 모드를 담은 폴더를 열어도 모드마다 번호가 따로 붙습니다.
 - 명령줄: `--panel-name`, `--no-slot`, `--add-slot`.
 
 ### English
@@ -19,6 +20,7 @@ The window title and `Apply_OilSkin_Mod.py --version` show the version in use.
 - **Name in the panel** is set on tab 1, the mod folder name by default. The toolkit writes a name picture (`OilSkin_Name_*.dds`) beside the INI and removes it on restore.
 - **Mods connected earlier** get their slot from Add character slot on tab 1. Their gloss stays as it is, and Restore this INI… still works.
 - **INIs connected by hand or edited after applying** can also use Add character slot. Any INI with OilSkin lines gets the slot without a toolkit record, and the INI before the change is kept as `.pre-oilskin-slot.bak`.
+- A character number is reused only from INIs in the INI's folder (and below) or directly in the folders above it. Mods side by side in an opened collection folder get numbers of their own.
 - Command line: `--panel-name`, `--no-slot`, `--add-slot`.
 
 ## 3.1.0 · 2026-11-19

@@ -595,6 +595,19 @@ class CharacterSlots(ToolkitCase):
         self.assertNotEqual(code, 0, out)
         self.assertEqual(plain.read_bytes(), b"[TextureOverrideBody]\r\nhash = abcd1234\r\n")
 
+    def test_each_mod_of_an_opened_collection_gets_its_own_number(self):
+        group = self.tmp / "Sigrid mods"
+        for name in ("ModA", "ModB"):
+            make_mod(group / name)
+            code, out = cli(group, "--ini", f"{name}/Body.ini", "--draws", "1", "--grid", "2x2", "--cells", "1",
+                            "--diffuse", f"{name}/BodyDiffuse.dds", "--apply")
+            self.assertEqual(code, 0, out)
+        a, b = (self.slot(group / name / "Body.ini") for name in ("ModA", "ModB"))
+        self.assertNotEqual(a[1], b[1])
+        # A second INI in the same folder joins the mod's number.
+        from oilskin_slot import character_id
+        self.assertEqual(character_id(group, group / "ModA" / "Legs.ini"), a[1])
+
     def test_slot_over_a_normal_layer(self):
         mod = self.tmp / "mod"
         ini = make_mod(mod)
@@ -674,6 +687,26 @@ class ManualSlots(unittest.TestCase):
                     _, _, decoded = _decode(patched)
                     restored = "".join(_drop_slot(_lines(decoded)))
                     self.assertEqual(restored.rstrip("\r\n"), source.decode("utf-8").rstrip("\r\n"))
+
+    def test_end_stays_in_the_branch_of_its_begin(self):
+        from oilskin_slot import add_manual_slot
+
+        token = "0123456789ABCDEF"
+        begin, end = f"run = CommandListOilSkinSlotTK{token}Begin", f"run = CommandListOilSkinSlotTK{token}End"
+        # A Clear inside an if that may not run: End follows the direct call.
+        direct = ("[Constants]\nglobal $a = 0\n[TextureOverrideBody]\nrun = CommandList\\KatFXMatcap\\OilSkin\n"
+                  "drawindexed = 1, 0, 0\nif $a\nrun = CommandList\\KatFXMatcap\\Clear\nendif\n")
+        lines = [line.strip() for line in add_manual_slot(direct.encode(), 1, token).decode().splitlines()]
+        self.assertEqual(lines[lines.index(begin) + 2], end)
+        # The mod's own list: End goes to the end of the branch, after the nested if.
+        guarded = self.GUARDED.replace("run = CommandListMyOilEnd\n", "if $a\nrun = CommandListMyOilEnd\nendif\n")
+        lines = [line.strip() for line in add_manual_slot(guarded.encode(), 1, token).decode().splitlines()]
+        self.assertEqual(lines[lines.index(end) - 1], "drawindexed = 50, 100, 0")
+        # Begin inside one branch of an if/else: its End stays in that branch.
+        branches = ("[TextureOverrideBody]\nif $a\nrun = CommandListMyBodyOilBegin\ndrawindexed = 1, 0, 0\nelse\n"
+                    "drawindexed = 2, 0, 0\nendif\nrun = CommandListMyOilEnd\n" + self.GUARDED.split("\n\n", 1)[1])
+        lines = [line.strip() for line in add_manual_slot(branches.encode(), 1, token).decode().splitlines()]
+        self.assertEqual(lines[lines.index(end) - 1:lines.index(end) + 2], ["drawindexed = 1, 0, 0", end, "else"])
 
     def test_refuses_an_ini_without_oilskin(self):
         from oilskin_slot import add_manual_slot
