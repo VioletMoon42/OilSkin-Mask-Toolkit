@@ -1,0 +1,112 @@
+﻿OilSkin 3.2 변경점
+공용 FX `KatMatcapFX_v12 + ZZZOilSkin 3.2` · OilSkin 마스크 툴킷 3.2.0 · 2026-11-21
+
+이 문서는 직접 모드를 고치거나 AI로 작업하는 분을 위한 자세한 기록입니다.
+쓰는 법만 필요하면 README_KO.md의 '캐릭터마다 다른 광택 (3.2)'과
+그림 가이드 Docs/Guide/KO/11_CharacterSlot.png를 보세요.
+
+
+1. 사용자에게 바뀐 것
+------------------------------------------------------------------------
+- 캐릭터마다 다른 광택: OilSkin 패널에 '적용 대상' 줄이 생겼습니다.
+  화면의 캐릭터 이름을 누르고 광택·강도·퀵슬롯·효과 끄기를 바꾸면 그 캐릭터에만 저장됩니다.
+  다른 캐릭터는 공통 광택을 씁니다. '공통으로 되돌리기'로 다시 공통 광택을 따릅니다.
+- 패널 배경(버튼 제외)이 반투명해졌습니다.
+- 공용 FX 폴더 이름에 버전이 붙었습니다: KatMatcapFX_v12 + ZZZOilSkin 3.2
+- 툴킷 1번 탭에 '패널에 표시할 이름'과 '캐릭터 슬롯 추가'가 생겼습니다.
+  새로 연결하면 적용할 때 슬롯이 자동으로 들어갑니다(명령줄에서는 --no-slot으로 끕니다).
+- '캐릭터 슬롯 추가'는 OilSkin 줄이 있는 INI면 모두 됩니다.
+  툴킷 3.1 이하로 연결한 INI, 적용 뒤 고친 INI, 손으로 OilSkin을 넣은 INI도 됩니다.
+
+
+2. 업데이트 방법
+------------------------------------------------------------------------
+1) 새 폴더 'KatMatcapFX_v12 + ZZZOilSkin 3.2'를 ZZMI/Mods에 넣습니다.
+2) 예전 공용 FX 폴더는 Mods 밖으로 옮기거나 이름 앞에 DISABLED를 붙입니다.
+   폴더 이름이 달라서 덮어쓰기가 되지 않고, 두 벌이 함께 켜지면 충돌합니다.
+3) 게임에서 F10.
+- 고른 광택·강도·퀵슬롯·패널 위치와 언어는 이어집니다(네임스페이스 기준으로 저장되기 때문).
+- 커스텀 매트캡(Oil/Custom01~05.dds)을 바꿔 썼다면 새 폴더의 Oil/에 복사합니다.
+- 이미 연결한 캐릭터 모드는 그대로 공통 광택으로 작동합니다. 고칠 필요가 없습니다.
+- 캐릭터별 광택을 쓰려는 모드만 툴킷 3.2에서 INI를 열고 '캐릭터 슬롯 추가'를 누릅니다.
+- 캐릭터 슬롯을 넣은 모드는 공용 FX 3.2와 함께 쓰세요. 3.1 이하 FX에는 아래 명령 목록이 없습니다.
+
+
+3. 알아 둘 것
+------------------------------------------------------------------------
+- 숫자패드 * + - 는 언제나 공통 광택을 바꿉니다.
+- 슬롯이 있는 캐릭터가 화면에 여럿 보이면 공통 광택만 바꿀 수 있습니다.
+- 캐릭터별 광택은 ZZMI 사용자 설정(d3dx_user.ini)에 모드 INI마다 저장됩니다.
+  모드 폴더 이름을 바꾸거나 옮기면, 또는 Ctrl + Alt + F10으로 사용자 설정을 지우면
+  처음 상태(공통 광택을 따름)로 돌아갑니다.
+- 여러 모드를 담은 폴더를 툴킷에서 열어도 모드마다 따로 저장됩니다.
+  다만 이름 칸 기본값이 연 폴더 이름이 되니 고쳐 적으세요.
+
+
+4. 기술 메모 (모드 제작자·AI용)
+------------------------------------------------------------------------
+[툴킷이 캐릭터 INI에 넣는 것]  <TOKEN>은 16자리 16진수, N은 캐릭터 번호(1~9999999)
+
+  ; 첫 [Constants] 바로 아래 (없으면 슬롯 블록 안에 [Constants]를 만듭니다)
+  global persist $oilskin_style_tk<TOKEN> = -1
+  global persist $oilskin_strength_tk<TOKEN> = -1
+
+  ; 광택을 켜는 줄 앞뒤 (툴킷 연결: 마스크 Begin/End 목록 호출의 바깥)
+  run = CommandListOilSkinSlotTK<TOKEN>Begin
+  run = CommandListOilSkinMaskTK<TOKEN>Begin
+  drawindexed = ...
+  run = CommandListOilSkinMaskTK<TOKEN>End
+  run = CommandListOilSkinSlotTK<TOKEN>End
+
+  ; INI 끝
+  ; OilSkinMaskToolkit slot begin <TOKEN>
+  [ResourceOilSkinNameTK<TOKEN>]
+  filename = OilSkin_Name_<TOKEN 앞 8자리>.dds
+  [CommandListOilSkinSlotTK<TOKEN>Begin]
+  $\KatFXMatcap\char_id = N
+  $\KatFXMatcap\char_style = $oilskin_style_tk<TOKEN>
+  $\KatFXMatcap\char_strength = $oilskin_strength_tk<TOKEN>
+  Resource\KatOilUI\CharName = ref ResourceOilSkinNameTK<TOKEN>
+  run = CommandList\KatFXMatcap\Character
+  $oilskin_style_tk<TOKEN> = $\KatFXMatcap\char_style
+  $oilskin_strength_tk<TOKEN> = $\KatFXMatcap\char_strength
+  [CommandListOilSkinSlotTK<TOKEN>End]
+  run = CommandList\KatFXMatcap\CharacterEnd
+  ; OilSkinMaskToolkit slot end <TOKEN>
+
+- 손으로 연결한 INI: 직접 OilSkin/OilSkinMasked를 부르는 줄, 또는 그것을 부르는 모드 자체
+  CommandList 호출 앞에 Begin을 넣습니다. End는 같은 if 가지 안의 Clear(직접 또는 목록) 뒤에 넣고,
+  없으면 직접 호출 바로 뒤, 자체 목록 호출이면 그 가지의 끝에 넣습니다.
+  자체 목록 안의 가드($\KatFXMatcap\oilSkin != 0 같은 조건)가 이 캐릭터의 광택을 보게 하려는 것입니다.
+- 이름 그림: 394x52 무압축 A8R8G8B8 DDS. 패널에서는 197x26으로 보입니다.
+- 캐릭터 번호: 같은 모드의 다른 INI(같은 폴더와 하위 폴더, 위쪽 폴더에 바로 있는 INI)에 슬롯이 있으면
+  그 번호를 이어받고, 없으면 무작위로 정합니다. 번호가 같은 INI는 패널에서 한 캐릭터로 보입니다.
+  저장값은 번호와 상관없이 INI마다 따로입니다.
+
+[공용 FX 쪽]  OilSkin_Compat.ini (namespace KatFXMatcap)
+- CommandListCharacter: 공통 광택($oilSkin, $oilStrength)을 $shared_*에 보관하고,
+  $char_style이 0 이상이면 그 캐릭터의 광택으로 바꿉니다(-1은 공통 광택을 따름).
+  이 사이에 기존 OilSkin/OilSkinMasked가 실행되므로 3.1의 가드 구문을 그대로 쓸 수 있습니다.
+- CommandListCharacterEnd: 공통 광택을 되돌립니다. 패널의 [Present]에도 안전장치가 있습니다.
+- 패널에서 캐릭터 광택을 바꾸면 $req, $req_id, $req_style, $req_strength에 요청을 남기고,
+  같은 번호의 INI가 그리는 동안 받아 자기 persist 변수에 씁니다. 패널은 다음 Present에서 요청을 지웁니다.
+- 패널(OilSkin_UI.ini, namespace KatOilUI): $target(0 공통, 1 캐릭터, persist), Resource\KatOilUI\CharName.
+
+[d3dx_user.ini에 남는 값 예시]
+  $\katfxmatcap\oilskin = 29                          ; 공통 광택 번호
+  $\katfxmatcap\oilstrength = 0.3                     ; 공통 강도
+  $\katoilui\target = 1                               ; 패널의 적용 대상
+  $\mods\...\모드.ini\oilskin_style_tk<token> = 2      ; 그 캐릭터의 광택 (-1 = 공통)
+  $\mods\...\모드.ini\oilskin_strength_tk<token> = 0.7
+
+[되돌리기]
+- 툴킷 설치 기록이 맞는 INI: 툴킷 '이 INI 복구…'(명령줄 --undo)가 슬롯과 이름 그림까지 지웁니다.
+- 기록이 없는 INI: 슬롯을 넣기 전 INI가 같은 폴더에 .pre-oilskin-slot.bak으로 있습니다.
+  손으로 지우려면 slot begin~end 블록, CommandListOilSkinSlotTK<TOKEN>Begin/End를 부르는 줄,
+  persist 변수 두 줄을 지우고 OilSkin_Name_*.dds를 지우면 됩니다.
+
+[관련 소스]
+- Source/oilskin_slot.py: 슬롯 블록, 이름 그림, 캐릭터 번호, 손 연결 INI 처리(add_manual_slot)
+- Source/oilskin_install_files.py: add_slot_to_ini, add_character_slot(설치 기록 갱신)
+- Source/oilskin_unpatch.py: _drop_slot(복구 시 슬롯 제거)
+- 손으로 넣는 구문 예시: 공용 FX의 Docs/OilSkin_Mask_Example.txt 'Character slot'
