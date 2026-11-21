@@ -3,11 +3,11 @@
 창 제목과 `Apply_OilSkin_Mod.py --version`에서 지금 쓰는 버전을 확인할 수 있습니다.
 The window title and `Apply_OilSkin_Mod.py --version` show the version in use.
 
-## 3.2.0 · 출시 전 · Unreleased
+## 3.2.0 · 2026-11-21
 
 ### 한국어
 
-- **캐릭터마다 다른 광택을 저장합니다.** 새로 연결한 캐릭터 모드는 OilSkin 패널의 ‘적용 대상’에서 고를 수 있습니다. 캐릭터를 고른 상태에서 카드·강도·퀵슬롯·효과 끄기를 바꾸면 그 캐릭터 모드 안에만 저장되고, 다른 캐릭터는 공통 광택을 따릅니다. 캐릭터 슬롯이 들어간 공용 FX가 필요합니다.
+- **캐릭터마다 다른 광택을 저장합니다.** 새로 연결한 캐릭터 모드는 OilSkin 패널의 ‘적용 대상’에서 고를 수 있습니다. 캐릭터를 고른 상태에서 카드·강도·퀵슬롯·효과 끄기를 바꾸면 그 캐릭터 모드 안에만 저장되고, 다른 캐릭터는 공통 광택을 따릅니다. 공용 FX 3.2(`KatMatcapFX_v12 + ZZZOilSkin 3.2`)가 필요합니다.
 - **패널에 표시할 이름**을 1번 탭에서 정합니다. 기본값은 모드 폴더 이름이며, 툴킷이 INI 옆에 이름표 그림(`OilSkin_Name_*.dds`)을 만듭니다. 복구하면 함께 지워집니다.
 - **이미 연결한 모드**는 1번 탭의 ‘캐릭터 슬롯 추가’로 슬롯만 덧붙입니다. 광택 연결은 그대로이고, ‘이 INI 복구…’도 그대로 동작합니다.
 - **직접 연결했거나 적용 뒤 고친 INI**에도 ‘캐릭터 슬롯 추가’가 됩니다. OilSkin 줄이 있는 INI면 툴킷 설치 기록이 없어도 슬롯을 넣고, 넣기 전 INI를 `.pre-oilskin-slot.bak`으로 보관합니다.
@@ -16,7 +16,7 @@ The window title and `Apply_OilSkin_Mod.py --version` show the version in use.
 
 ### English
 
-- **Each character can keep its own look.** A newly connected character mod appears under Apply to in the OilSkin panel. With it selected, styles, strength, quick slots and Off are saved inside that mod only; other characters follow the shared look. Needs the shared FX with character slots.
+- **Each character can keep its own look.** A newly connected character mod appears under Apply to in the OilSkin panel. With it selected, styles, strength, quick slots and Off are saved inside that mod only; other characters follow the shared look. Needs shared FX 3.2 (`KatMatcapFX_v12 + ZZZOilSkin 3.2`).
 - **Name in the panel** is set on tab 1, the mod folder name by default. The toolkit writes a name picture (`OilSkin_Name_*.dds`) beside the INI and removes it on restore.
 - **Mods connected earlier** get their slot from Add character slot on tab 1. Their gloss stays as it is, and Restore this INI… still works.
 - **INIs connected by hand or edited after applying** can also use Add character slot. Any INI with OilSkin lines gets the slot without a toolkit record, and the INI before the change is kept as `.pre-oilskin-slot.bak`.

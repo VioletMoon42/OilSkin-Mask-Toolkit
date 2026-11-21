@@ -24,7 +24,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("toolkit", type=Path)
     parser.add_argument("--languages", nargs="+", default=["ko", "en", "zh"], choices=sorted(FOLDER))
-    parser.add_argument("--output", type=Path, default=HERE / "captures31")
+    parser.add_argument("--output", type=Path, default=HERE / "captures32")
     args = parser.parse_args()
     sys.dont_write_bytecode = True
     sys.path.insert(0, str((args.toolkit / "Source").resolve()))
@@ -84,6 +84,43 @@ def place(window, size):
     settle(window, 0.6)
 
 
+SLOT_NAME = {"ko": "연습 캐릭터", "en": "Practice character", "zh": "练习角色"}
+
+
+def character_slot(window, app, mod, regions):
+    """Tab 1 with an INI connected by hand: the name to show in the panel and Add character slot.
+
+    The practice INI gets one hand-written OilSkin call around the Hands draw, then everything
+    the button wrote is taken back so the next pictures start from the clean practice mod.
+    """
+    import re
+    import oilskin_i18n
+
+    ini = mod / "Practice.ini"
+    clean = ini.read_bytes()
+    text = clean.decode("utf-8")
+    nl = "\r\n" if "\r\n" in text else "\n"
+    hands = "drawindexed = 1266, 1110, 0"
+    assert text.count(hands) == 1
+    ini.write_bytes(text.replace(hands, nl.join((r"run = CommandList\KatFXMatcap\OilSkin", hands,
+                                                  r"run = CommandList\KatFXMatcap\Clear"))).encode("utf-8"))
+    app.load_draws()
+    app.panel_name.set(SLOT_NAME[oilskin_i18n.language])
+    entry = app.slot_button.master.grid_slaves(row=2, column=1)[0]
+    grab(window, app.target_capture_dir / "slot.png")
+    regions["slot"] = marks(window, app.open_ini_button, entry, app.slot_button)
+    app.add_slot()
+    grab(window, app.target_capture_dir / "slot_added.png")
+    from tkinter import ttk
+    note = next(w for w in window.winfo_children()
+                if isinstance(w, ttk.Label) and str(w.cget("textvariable")) == str(app.message))
+    grab(window, app.target_capture_dir / "slot_message.png", note)
+    ini.write_bytes(clean)
+    for leftover in [*mod.glob("OilSkin_Name_*.dds"), *mod.glob("Practice.ini.pre-oilskin-slot*.bak")]:
+        leftover.unlink()
+    app.load_draws()
+
+
 def installer(mod, target, regions):
     import tkinter as tk
     from tkinter import messagebox
@@ -93,6 +130,7 @@ def installer(mod, target, regions):
     with mock.patch.object(messagebox, "showerror", refuse), mock.patch.object(messagebox, "showwarning", refuse), \
             mock.patch.object(messagebox, "askyesno", return_value=True):
         app = ui.InstallWindow(window, mod, mod / "Practice.ini")
+        app.target_capture_dir = target
         # Show a typical mods path in the pictures, not this PC's temporary folder and user name.
         app.folder_name.set(r"D:\XXMI\ZZMI\Mods\Practice")
         place(window, INSTALLER)
@@ -119,6 +157,7 @@ def installer(mod, target, regions):
         grab(window, target / "restore_enabled.png")
         grab(window, target / "restore_strip.png", app.undo_button.master)
         app.undo()
+        character_slot(window, app, mod, regions)
 
         app.group_buttons.winfo_children()[0].invoke()
         app.tabs.select(app.recipe)

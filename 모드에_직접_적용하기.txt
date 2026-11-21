@@ -40,3 +40,10 @@ run = CommandList\KatFXMatcap\Clear
 
 마스크 없이 해당 draw 전체에 광택을 주려면
    draw 직전에 run = CommandList\KatFXMatcap\OilSkin 을 사용하고 draw 직후에는 동일한 Clear를 둡니다.
+
+캐릭터마다 다른 광택 (툴킷 3.2 · 공용 FX 3.2)
+   직접 연결한 INI도 OilSkin 패널에서 캐릭터 이름이 보이게 할 수 있습니다.
+   툴킷(Apply_OilSkin_Mod.py) 첫 탭에서 이 INI를 열고 ‘패널에 표시할 이름’을 적은 뒤
+   ‘캐릭터 슬롯 추가’를 누르세요. 툴킷이 OilSkin 호출 앞뒤에 캐릭터 줄을 넣고,
+   넣기 전 INI를 같은 폴더의 .pre-oilskin-slot.bak 으로 보관합니다.
+   손으로 넣는 구문은 공용 FX의 Docs/OilSkin_Mask_Example.txt 에 있는 Character slot 부분을 보세요.

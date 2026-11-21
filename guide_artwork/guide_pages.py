@@ -1,5 +1,5 @@
 """Illustrated instructions in Korean, English and Simplified Chinese."""
-from render_guides import Page, T, capture, fx_panel, hand_examples, marked_screen
+from render_guides import Page, T, capture, fx_character, fx_panel, hand_examples, marked_screen
 
 
 def draw_pages(lang):
@@ -14,6 +14,7 @@ def draw_pages(lang):
     apply(lang)
     normal(lang)
     normal_toggle(lang)
+    character_slot(lang)
 
 
 def start(lang):
@@ -29,7 +30,7 @@ def start(lang):
            T("받은 툴킷은 폴더째 두세요. 실행 파일 두 개와 Source 폴더가 같은 곳에 있어야 합니다.",
              "Keep the toolkit as one folder. The two launchers and the Source folder must stay side by side.",
              "下载的工具请整个文件夹一起保存。两个启动文件和 Source 文件夹必须放在同一位置。"))
-    p.code([("OilSkin_Mask_Toolkit_3.1",False),("    Apply_OilSkin_Mod.py",True),("    Make_OilSkin_Mask.py",False),
+    p.code([("OilSkin_Mask_Toolkit_3.2",False),("    Apply_OilSkin_Mod.py",True),("    Make_OilSkin_Mask.py",False),
             ("    Source",False),("    requirements.txt",False),("    RQMT.md",False)])
     p.step(3,T("Apply_OilSkin_Mod.py 열기","Open Apply_OilSkin_Mod.py","打开 Apply_OilSkin_Mod.py"),
            T("더블클릭하세요. 어떤 프로그램으로 열지 물으면 Python을 고르세요.",
@@ -44,9 +45,9 @@ def start(lang):
              "When this window opens, you are ready. It shows the practice file, Practice.ini.",
              "出现这个窗口就准备好了。图中打开的是练习用的 Practice.ini。"),maxh=520)
     p.step(5,T("게임 쪽 준비","Set up the game side","准备游戏一侧"),
-           T("광택을 보려면 XXMI(ZZMI)와 공용 FX가 필요합니다. 1쪽을 따라 KatMatcapFX_v12 + ZZZOilSkin 폴더를 설치하세요.",
-             "To see the shine you need XXMI (ZZMI) and the shared FX. Follow page 1 to install the KatMatcapFX_v12 + ZZZOilSkin folder.",
-             "要看到光泽，需要 XXMI（ZZMI）和公共 FX。请按第 1 页安装 KatMatcapFX_v12 + ZZZOilSkin 文件夹。"))
+           T("광택을 보려면 XXMI(ZZMI)와 공용 FX가 필요합니다. 1쪽을 따라 KatMatcapFX_v12 + ZZZOilSkin 3.2 폴더를 설치하세요.",
+             "To see the shine you need XXMI (ZZMI) and the shared FX. Follow page 1 to install the KatMatcapFX_v12 + ZZZOilSkin 3.2 folder.",
+             "要看到光泽，需要 XXMI（ZZMI）和公共 FX。请按第 1 页安装 KatMatcapFX_v12 + ZZZOilSkin 3.2 文件夹。"))
     p.note(T("막히면: python을 찾을 수 없다고 나오면 PC를 다시 시작하거나, Python을 다시 설치하면서 PATH 선택을 켜세요. 툴킷에서 오류 창이 뜨면 거기 적힌 error.log 파일을 제작자에게 보내 주세요.",
              "Stuck? If python is not found, restart the PC or reinstall Python with the PATH option on. If the toolkit shows an error dialog, send the error.log file it names to the author.",
              "遇到问题时：提示找不到 python，请重启电脑，或重新安装 Python 并勾选 PATH 选项。工具弹出错误窗口时，请把其中写明的 error.log 文件发给作者。"))
@@ -59,9 +60,9 @@ def fx(lang):
              "For a character that already supports OilSkin, install the shared FX only.",
              "如果角色模组已支持 OilSkin，只需安装公共 FX。"))
     p.step(1,T("FX 폴더 넣기","Install the FX","安装 FX"),
-           T("FX ZIP을 풀고 KatMatcapFX_v12 + ZZZOilSkin 폴더를 ZZMI/Mods에 넣습니다. 이전 FX는 Mods 밖에 보관하세요.",
-             "Extract the FX ZIP. Put KatMatcapFX_v12 + ZZZOilSkin in ZZMI/Mods. Keep your old copy outside Mods.",
-             "解压 FX 压缩包，将 KatMatcapFX_v12 + ZZZOilSkin 文件夹放进 ZZMI/Mods。旧版请移出 Mods 并备份。"))
+           T("FX ZIP을 풀고 KatMatcapFX_v12 + ZZZOilSkin 3.2 폴더를 ZZMI/Mods에 넣습니다. 이전 FX 폴더는 Mods 밖으로 옮기거나 이름 앞에 DISABLED를 붙여 꺼 주세요.",
+             "Extract the FX ZIP. Put KatMatcapFX_v12 + ZZZOilSkin 3.2 in ZZMI/Mods. Move your old FX folder outside Mods or add DISABLED to the front of its name.",
+             "解压 FX 压缩包，将 KatMatcapFX_v12 + ZZZOilSkin 3.2 文件夹放进 ZZMI/Mods。旧版 FX 文件夹请移出 Mods，或在名称前加上 DISABLED。"))
     p.photo(fx_panel(lang),
             T("XXMI가 그린 한국어 패널을 캡처했습니다. 슬롯 2에는 Silk Sweep과 강도 55%가 저장돼 있습니다.",
               "Captured from XXMI’s English panel. Slot 2 holds Silk Sweep at 55%.",
@@ -313,3 +314,31 @@ def normal_toggle(lang):
     p.finish("10_NormalToggle")
 
 
+def character_slot(lang):
+    p=Page(lang,11,T("캐릭터마다 다른 광택 (3.2)","A look for each character (3.2)","每个角色单独的光泽（3.2）"),
+           T("OilSkin 패널에서 화면의 캐릭터만 다른 광택을 쓰게 합니다. 공용 FX 3.2와 툴킷 3.2가 필요합니다.",
+             "Let the OilSkin panel keep a different look for the character on screen. Needs shared FX 3.2 and toolkit 3.2.",
+             "让 OilSkin 面板为画面中的角色单独保存光泽。需要公共 FX 3.2 和工具 3.2。"))
+    p.step(1,T("패널에 표시할 이름 적기","Type the name for the panel","填写面板中显示的名称"),
+           T("툴킷 첫 탭에서 캐릭터 INI를 열면 ‘패널에 표시할 이름’에 모드 폴더 이름이 들어갑니다. ‘시그리드’나 ‘시그리드 · 여름’처럼 알아보기 쉬운 이름으로 바꾸세요. 툴킷 3.2로 새로 광택을 연결하면 적용할 때 이 이름으로 캐릭터 슬롯이 함께 들어갑니다.",
+             "Open the character INI on the first tab. Name in the panel starts as the mod folder name. Change it to something you recognise, such as Sigrid or Sigrid · Summer. A new connection made with toolkit 3.2 gets its character slot with this name when you apply.",
+             "在工具第一页打开角色 INI 后，“面板中显示的名称”会填入模组文件夹名。请改成容易辨认的名称，例如角色名，或“角色名 · 服装名”。用工具 3.2 新接入光泽时，应用时会同时以这个名称加入角色栏位。"))
+    p.photo(marked_screen("slot",lang),T("직접 OilSkin 줄을 넣어 둔 연습용 INI를 연 화면입니다. 이런 INI는 ‘캐릭터 슬롯 추가’가 켜집니다.",
+             "The practice INI with a hand-written OilSkin line. For an INI like this, Add character slot is enabled.",
+             "图中打开的是手动写入 OilSkin 行的练习 INI。这样的 INI 可以点“添加角色栏位”。"),maxh=560)
+    p.step(2,T("이미 연결한 모드는 ‘캐릭터 슬롯 추가’","Add character slot for earlier mods","已接入的模组点“添加角色栏位”"),
+           T("3.1 이하로 연결했거나 INI에 직접 OilSkin 줄을 넣은 모드는 이 버튼으로 슬롯만 덧붙입니다. 광택 연결은 그대로입니다. 툴킷 설치 기록이 맞으면 ‘이 INI 복구…’로 함께 되돌릴 수 있고, 그 밖의 INI는 넣기 전 상태를 .pre-oilskin-slot.bak로 보관합니다.",
+             "For mods connected with 3.1 or earlier, or with OilSkin lines written by hand, this button adds only the slot and leaves the shine as it is. If the toolkit's install record still matches, Restore this INI… takes it back too. Any other INI is first kept as .pre-oilskin-slot.bak.",
+             "用 3.1 及更早版本接入、或手动写入 OilSkin 行的模组，用这个按钮只追加栏位，光泽连接保持不变。工具的安装记录仍匹配时，可用“还原此 INI…”一起撤销；其他 INI 会先另存为 .pre-oilskin-slot.bak。"))
+    p.photo(capture("slot_message",lang),maxh=110)
+    p.step(3,T("게임에서 적용 대상 고르기","Choose Apply to in game","在游戏中选择适用对象"),
+           T("F10을 누르고 Ctrl + Alt + O로 패널을 엽니다. ‘적용 대상’ 줄에서 캐릭터 이름을 누른 뒤 광택과 강도를 바꾸면 그 캐릭터에만 저장됩니다. ‘공통으로 되돌리기’를 누르면 다시 공통 광택을 따릅니다.",
+             "Press F10, then Ctrl + Alt + O. Click the character's name in the Apply to row, then change the style or strength: only that character keeps it. Use shared look returns it to the shared one.",
+             "按 F10，再按 Ctrl + Alt + O 打开面板。在 Apply to（适用对象）一行点角色名，再更改样式或强度，就只保存到这个角色。点 Use shared look 可恢复为公共光泽。"))
+    p.photo(fx_character(lang),T("시그리드에게만 Silk Sweep 55%를 저장한 예시입니다.",
+             "Silk Sweep at 55% saved for Sigrid only.",
+             "只为 Sigrid 一个角色保存 Silk Sweep 55% 的示例（英文面板）。"),maxh=700,zoom=False)
+    p.note(T("캐릭터별 광택은 ZZMI 사용자 설정에 모드 INI마다 저장됩니다. 모드 폴더 이름을 바꾸거나 옮기면, 또는 Ctrl + Alt + F10으로 사용자 설정을 지우면 공통 광택으로 돌아갑니다. 숫자패드 단축키는 언제나 공통 광택을 바꿉니다.",
+             "Each character's look is saved per mod INI in the ZZMI user settings. Renaming or moving the mod folder, or wiping the user settings with Ctrl + Alt + F10, returns it to the shared look. The numpad keys always change the shared look.",
+             "角色光泽按模组 INI 保存在 ZZMI 用户设置中。重命名或移动模组文件夹，或用 Ctrl + Alt + F10 清除用户设置后，会恢复为公共光泽。小键盘快捷键始终修改公共光泽。"))
+    p.finish("11_CharacterSlot")

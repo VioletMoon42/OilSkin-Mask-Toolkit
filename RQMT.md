@@ -1,13 +1,13 @@
 # 실행에 필요한 것 · Requirements · 运行环境
 
-OilSkin 마스크 툴킷 3.1 · Windows 10 / 11
+OilSkin 마스크 툴킷 3.2 · Windows 10 / 11
 
 | | 한국어 | English | 中文 |
 |---|---|---|---|
 | Python | 3.12 이상 (Tcl/Tk 포함) | 3.12 or newer, with Tcl/Tk | 3.12 或更高版本，含 Tcl/Tk |
 | Pillow | 10.1 이상 | 10.1 or newer | 10.1 或更高版本 |
 | numpy | 1.26 이상 | 1.26 or newer | 1.26 或更高版本 |
-| 게임 쪽 · In game · 游戏内 | XXMI(ZZMI)와 `KatMatcapFX_v12 + ZZZOilSkin` | XXMI (ZZMI) and `KatMatcapFX_v12 + ZZZOilSkin` | XXMI（ZZMI）和 `KatMatcapFX_v12 + ZZZOilSkin` |
+| 게임 쪽 · In game · 游戏内 | XXMI(ZZMI)와 `KatMatcapFX_v12 + ZZZOilSkin 3.2` | XXMI (ZZMI) and `KatMatcapFX_v12 + ZZZOilSkin 3.2` | XXMI（ZZMI）和 `KatMatcapFX_v12 + ZZZOilSkin 3.2` |
 
 ## 한국어 · Python이 없는 PC에서 시작하기
 
@@ -17,7 +17,7 @@ OilSkin 마스크 툴킷 3.1 · Windows 10 / 11
 2. **툴킷을 엽니다.** `Apply_OilSkin_Mod.py`를 더블클릭하세요. 어떤 프로그램으로 열지 물으면 Python을 고르세요.
 3. **Pillow와 numpy를 설치합니다.** 없으면 툴킷이 설치할지 묻습니다. **예**를 누르면 검은 창에서 설치가 진행되고, 끝나면 툴킷이 열립니다. 인터넷 연결이 필요합니다.
    - 직접 설치하려면 이 폴더에서 명령 프롬프트를 열고 `python -m pip install -r requirements.txt`를 실행하세요.
-4. **확인합니다.** 툴킷 창 제목에 버전(예: v3.1.0)이 보이면 준비가 끝났습니다.
+4. **확인합니다.** 툴킷 창 제목에 버전(예: v3.2.0)이 보이면 준비가 끝났습니다.
 
 막히면: `python`을 찾을 수 없다고 나오면 PC를 다시 시작하거나 Python을 다시 설치하면서 PATH 선택을 켜세요. 창이 열리지 않고 Tcl/Tk 안내가 나오면 Python 설치 프로그램의 수정 메뉴에서 tcl/tk를 추가하세요.
 
@@ -29,7 +29,7 @@ OilSkin 마스크 툴킷 3.1 · Windows 10 / 11
 2. **Open the toolkit.** Double-click `Apply_OilSkin_Mod.py`. If Windows asks which program to use, choose Python.
 3. **Install Pillow and numpy.** When they are missing, the toolkit offers to install them. Choose **Yes**; a console window shows the progress and the toolkit opens when it finishes. This needs an internet connection.
    - To install them yourself, open a terminal in this folder and run `python -m pip install -r requirements.txt`.
-4. **Check.** The toolkit window title shows the version, for example v3.1.0.
+4. **Check.** The toolkit window title shows the version, for example v3.2.0.
 
 If you get stuck: when `python` is not found, restart the PC or reinstall Python with the PATH option on. If the toolkit reports that Tcl/Tk is missing, add tcl/tk from the Python installer's Modify screen.
 
@@ -41,6 +41,6 @@ If you get stuck: when `python` is not found, restart the PC or reinstall Python
 2. **打开工具。** 双击 `Apply_OilSkin_Mod.py`。如果 Windows 询问用什么程序打开，请选择 Python。
 3. **安装 Pillow 和 numpy。** 缺少时工具会询问是否安装。选择**是**，黑色窗口会显示进度，完成后工具自动打开。需要联网。
    - 想手动安装，请在此文件夹打开终端，运行 `python -m pip install -r requirements.txt`。
-4. **确认。** 工具窗口标题会显示版本，例如 v3.1.0。
+4. **确认。** 工具窗口标题会显示版本，例如 v3.2.0。
 
 遇到问题时：提示找不到 `python`，请重启电脑，或重新安装 Python 并勾选 PATH 选项。提示缺少 Tcl/Tk，请在 Python 安装程序的“修改”界面添加 tcl/tk。

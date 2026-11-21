@@ -1,4 +1,4 @@
-﻿# OilSkin 皮肤光泽工具 3.1 详细指南
+﻿# OilSkin 皮肤光泽工具 3.2 详细指南
 
 [返回快速上手](../README_ZH-CN.md)
 
@@ -14,6 +14,8 @@
 | [4. 选择要加光泽的贴图](Guide/ZH-CN/04_SelectParts.png) | [8. 预览、应用与还原](Guide/ZH-CN/08_ApplyRestore.png) |
 
 [9. 用皮肤遮罩生成细纹法线和切换键](Guide/ZH-CN/09_SkinNormal.png) · [10. 应用细纹、切换按键与还原](Guide/ZH-CN/10_NormalToggle.png)
+
+[11. 每个角色单独的光泽（3.2）](Guide/ZH-CN/11_CharacterSlot.png)
 
 **[皮肤细纹法线指南](Skin_Normal_ZH-CN.md)**
 
@@ -104,6 +106,12 @@ python Apply_OilSkin_Mod.py "D:\Mods\MyMod" --ini MyMod.ini --undo
 ```
 
 应用后手动改过 INI 时，请在末尾加 **--keep-edits**，只删除工具添加的行。**python Apply_OilSkin_Mod.py --version** 会显示当前版本。
+
+角色栏位（3.2）：应用时用 **--panel-name "角色名"** 设置面板中显示的名称。只连接光泽、不加栏位时加 **--no-slot**。对已接入的 INI 只追加栏位：
+
+```bat
+python Apply_OilSkin_Mod.py "D:\Mods\MyMod" --ini MyMod.ini --add-slot --panel-name "角色名"
+```
 
 只需生成 DDS 时，根据材料选一条命令运行。
 

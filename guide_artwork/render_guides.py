@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 HERE = Path(__file__).resolve().parent
 FX_DOCS = None                   # the shared FX's Docs folder (KatMatcapFX_v12/Docs); pass --fx-docs
 TARGET = HERE / "output"         # rendered pages; copy them into Docs/Guide when they look right
-CAPTURES = HERE / "captures31"   # made by capture_ui.py from the 3.1 windows, one folder per language
+CAPTURES = HERE / "captures32"   # made by capture_ui.py from the 3.2 windows, one folder per language
 ASSETS = HERE / "assets"
 sys.dont_write_bytecode = True
 
@@ -61,7 +61,7 @@ class Page:
         self.y = 42
         self.text("OilSkin", M, self.y, 35, "bold", TEAL)
         self.text(T("이미지 가이드", "Illustrated guide", "图解指南"), M+148, self.y+8, 27)
-        self.text(f"{number:02d} / 10", W-M, self.y+10, 26, "mono", TEAL, anchor="rt")
+        self.text(f"{number:02d} / 11", W-M, self.y+10, 26, "mono", TEAL, anchor="rt")
         self.y += 71
         self.rule()
         self.y += 25
@@ -174,7 +174,7 @@ class Page:
     def finish(self,name):
         self.rule()
         self.y+=25
-        self.text("OilSkin Mask Toolkit 3.1",M,self.y,22,"mono",SUB)
+        self.text("OilSkin Mask Toolkit 3.2",M,self.y,22,"mono",SUB)
         self.text({"KO":"한국어","EN":"English","ZH-CN":"简体中文"}[self.lang],W-M,self.y,22,color=SUB,anchor="rt")
         self.y+=58
         assert self.y < self.canvas.height
@@ -203,6 +203,12 @@ def capture(key,lang):
 
 def fx_panel(lang):
     filename="QuickSlots.png" if lang=="KO" else "QuickSlots_EN.png"
+    with Image.open(FX_DOCS/filename) as source:
+        return source.convert("RGB")
+
+
+def fx_character(lang):
+    filename="Character.png" if lang=="KO" else "Character_EN.png"
     with Image.open(FX_DOCS/filename) as source:
         return source.convert("RGB")
 

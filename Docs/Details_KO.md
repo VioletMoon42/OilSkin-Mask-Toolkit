@@ -1,4 +1,4 @@
-﻿# OilSkin 마스크 툴킷 3.1 · 자세한 사용법
+﻿# OilSkin 마스크 툴킷 3.2 · 자세한 사용법
 
 [빠른 시작으로 돌아가기](../README_KO.md)
 
@@ -14,6 +14,8 @@
 | [4. 광택을 줄 텍스처 고르기](Guide/KO/04_SelectParts.png) | [8. 적용 전 확인과 복구](Guide/KO/08_ApplyRestore.png) |
 
 [9. 피부 마스크로 잔결 노말과 토글 만들기](Guide/KO/09_SkinNormal.png) · [10. 노말 적용·전환 키·복구](Guide/KO/10_NormalToggle.png)
+
+[11. 캐릭터마다 다른 광택 (3.2)](Guide/KO/11_CharacterSlot.png)
 
 **[피부 잔결 노말 가이드](Skin_Normal_KO.md)**
 
@@ -100,6 +102,12 @@ python Apply_OilSkin_Mod.py "D:\Mods\MyMod" --ini MyMod.ini --undo
 ```
 
 적용한 뒤 INI를 직접 고쳤다면 끝에 **--keep-edits**를 붙이세요. 툴킷이 넣은 줄만 지웁니다. **python Apply_OilSkin_Mod.py --version**은 지금 쓰는 버전을 보여 줍니다.
+
+캐릭터 슬롯(3.2): 적용할 때 **--panel-name "시그리드"**로 패널에 보일 이름을 정합니다. 슬롯 없이 광택만 연결하려면 **--no-slot**을 붙이세요. 이미 연결한 INI에는 슬롯만 덧붙입니다.
+
+```bat
+python Apply_OilSkin_Mod.py "D:\Mods\MyMod" --ini MyMod.ini --add-slot --panel-name "시그리드"
+```
 
 [채널 추출, 색상 좌표, 격자, 메시에서 마스크 굽기 등 전체 명령 예제](Guide_KO.md) · [주연 비키니 v1 예제 DDS](../Examples/ZhuYuan_Bikini_v1/OilSkin_Body_Mask.dds) · [예제 미리보기](../Examples/ZhuYuan_Bikini_v1/Mask.png)
 

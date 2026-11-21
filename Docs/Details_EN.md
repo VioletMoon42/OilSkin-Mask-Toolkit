@@ -1,4 +1,4 @@
-﻿# OilSkin Mask Toolkit 3.1 · Reference
+﻿# OilSkin Mask Toolkit 3.2 · Reference
 
 [Back to quick start](../README_EN.md)
 
@@ -14,6 +14,8 @@
 | [4. Choose the texture to shine](Guide/EN/04_SelectParts.png) | [8. Preview, apply and restore](Guide/EN/08_ApplyRestore.png) |
 
 [9. Make a detail normal and a toggle from the mask](Guide/EN/09_SkinNormal.png) · [10. Apply, toggle and restore the normal](Guide/EN/10_NormalToggle.png)
+
+[11. A look for each character (3.2)](Guide/EN/11_CharacterSlot.png)
 
 **[Skin detail normal guide](Skin_Normal_EN.md)**
 
@@ -102,6 +104,12 @@ python Apply_OilSkin_Mod.py "D:\Mods\MyMod" --ini MyMod.ini --undo
 ```
 
 If you edited the INI after applying, add **--keep-edits** to remove only the toolkit's lines. **python Apply_OilSkin_Mod.py --version** prints the version in use.
+
+Character slots (3.2): when applying, **--panel-name "Sigrid"** sets the name the panel shows. Add **--no-slot** to connect the shine without a slot. For an INI connected earlier, add only the slot:
+
+```bat
+python Apply_OilSkin_Mod.py "D:\Mods\MyMod" --ini MyMod.ini --add-slot --panel-name "Sigrid"
+```
 
 To make a standalone DDS, choose the example that matches your source.
 

@@ -25,4 +25,4 @@ desktop.ini
 .idea/
 
 # Guide renders (copy finished pages into Docs/Guide)
-guide_artwork/output/
+guide_artwork/output*/
