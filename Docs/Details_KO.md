@@ -15,7 +15,7 @@
 
 [9. 피부 마스크로 잔결 노말과 토글 만들기](Guide/KO/09_SkinNormal.png) · [10. 노말 적용·전환 키·복구](Guide/KO/10_NormalToggle.png)
 
-[11. 캐릭터마다 다른 광택 (3.2)](Guide/KO/11_CharacterSlot.png)
+[11. 캐릭터마다 다른 광택 (3.2)](Guide/KO/11_CharacterSlot.png) · [12. 3.1에서 3.2로 업데이트](Guide/KO/12_Update.png)
 
 **[피부 잔결 노말 가이드](Skin_Normal_KO.md)**
 

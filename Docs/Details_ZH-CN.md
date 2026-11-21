@@ -15,7 +15,7 @@
 
 [9. 用皮肤遮罩生成细纹法线和切换键](Guide/ZH-CN/09_SkinNormal.png) · [10. 应用细纹、切换按键与还原](Guide/ZH-CN/10_NormalToggle.png)
 
-[11. 每个角色单独的光泽（3.2）](Guide/ZH-CN/11_CharacterSlot.png)
+[11. 每个角色单独的光泽（3.2）](Guide/ZH-CN/11_CharacterSlot.png) · [12. 从 3.1 更新到 3.2](Guide/ZH-CN/12_Update.png)
 
 **[皮肤细纹法线指南](Skin_Normal_ZH-CN.md)**
 

@@ -61,7 +61,7 @@ class Page:
         self.y = 42
         self.text("OilSkin", M, self.y, 35, "bold", TEAL)
         self.text(T("이미지 가이드", "Illustrated guide", "图解指南"), M+148, self.y+8, 27)
-        self.text(f"{number:02d} / 11", W-M, self.y+10, 26, "mono", TEAL, anchor="rt")
+        self.text(f"{number:02d} / 12", W-M, self.y+10, 26, "mono", TEAL, anchor="rt")
         self.y += 71
         self.rule()
         self.y += 25

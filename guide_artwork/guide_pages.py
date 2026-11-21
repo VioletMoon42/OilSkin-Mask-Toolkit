@@ -15,6 +15,7 @@ def draw_pages(lang):
     normal(lang)
     normal_toggle(lang)
     character_slot(lang)
+    update(lang)
 
 
 def start(lang):
@@ -342,3 +343,32 @@ def character_slot(lang):
              "Each character's look is saved per mod INI in the ZZMI user settings. Renaming or moving the mod folder, or wiping the user settings with Ctrl + Alt + F10, returns it to the shared look. The numpad keys always change the shared look.",
              "角色光泽按模组 INI 保存在 ZZMI 用户设置中。重命名或移动模组文件夹，或用 Ctrl + Alt + F10 清除用户设置后，会恢复为公共光泽。小键盘快捷键始终修改公共光泽。"))
     p.finish("11_CharacterSlot")
+
+
+def update(lang):
+    p=Page(lang,12,T("3.1에서 3.2로 업데이트","Updating from 3.1 to 3.2","从 3.1 更新到 3.2"),
+           T("캐릭터별 매트캡 설정을 따로 저장할 수 있게 바뀌었습니다. 이미 OilSkin을 적용한 모드는 처음부터 다시 할 필요가 없습니다.",
+             "Each character can now keep its own matcap settings. Mods that already have OilSkin do not need to be set up again.",
+             "现在可以为每个角色单独保存高光设置。已经接入 OilSkin 的模组无需从头重做。"))
+    p.step(1,T("공용 FX 새로 설치","Install the new shared FX","安装新版公共 FX"),
+           T("새 폴더를 ZZMI/Mods에 넣고, 예전 폴더는 지우거나 Mods 밖으로 옮기세요. 이름 앞에 DISABLED를 붙여 꺼 둬도 됩니다. 폴더 이름이 달라 덮어쓰기가 되지 않고, 두 벌이 함께 켜지면 충돌합니다. 고른 광택·강도·퀵슬롯은 그대로 이어집니다.",
+             "Put the new folder in ZZMI/Mods. Delete the old one, move it outside Mods, or add DISABLED to the front of its name. The names differ, so the new folder does not replace the old one, and two active copies conflict. Your styles, strength and quick slots carry over.",
+             "把新文件夹放进 ZZMI/Mods，旧文件夹请删除、移出 Mods，或在名称前加上 DISABLED。两者名称不同，不会覆盖；两份同时启用会冲突。已选的高光、强度和快捷栏都会保留。"))
+    p.code([("ZZMI/Mods",False),("    DISABLED KatMatcapFX_v12 + ZZZOilSkin",False),("    KatMatcapFX_v12 + ZZZOilSkin 3.2",True)])
+    p.step(2,T("툴킷 새로 받기","Get the new toolkit","换用新版工具"),
+           T("예전 툴킷 폴더는 지우고 OilSkin_Mask_Toolkit_3.2를 쓰세요. 창 제목에 v3.2.0이 보이면 됩니다.",
+             "Delete the old toolkit folder and use OilSkin_Mask_Toolkit_3.2. The window title shows v3.2.0.",
+             "删除旧版工具文件夹，改用 OilSkin_Mask_Toolkit_3.2。窗口标题显示 v3.2.0 即可。"))
+    p.step(3,T("기존 모드에 ‘캐릭터 슬롯 추가’","Add character slot to your mods","给已有模组点“添加角色栏位”"),
+           T("툴킷에서 폴더나 INI를 지정하고, 패널에 보일 이름을 적은 뒤 ‘캐릭터 슬롯 추가’를 누르면 끝입니다. 광택 연결은 그대로입니다.",
+             "In the toolkit, open the mod folder or INI, type the name for the panel and click Add character slot. That is all; the shine stays as it is.",
+             "在工具中指定文件夹或 INI，填写面板中显示的名称，再点“添加角色栏位”即可。光泽连接保持不变。"))
+    p.photo(marked_screen("slot",lang),maxh=520)
+    p.step(4,T("게임에서 F10","Press F10 in game","回到游戏按 F10"),
+           T("패널의 ‘적용 대상’에서 캐릭터 이름을 누르고 광택을 바꾸면 그 캐릭터에만 저장됩니다. 자세한 내용은 11쪽을 보세요.",
+             "Click the character's name in the panel's Apply to row and change the look; only that character keeps it. Page 11 has the details.",
+             "在面板 Apply to（适用对象）一行点角色名再改高光，就只保存到这个角色。详见第 11 页。"))
+    p.note(T("슬롯을 넣지 않은 모드도 지금처럼 공통 광택으로 작동합니다. 캐릭터별로 쓰고 싶은 모드만 슬롯을 추가하세요.",
+             "Mods without a slot keep working with the shared look. Add a slot only to the mods you want to tune per character.",
+             "没有加栏位的模组仍按公共光泽正常工作。只给想单独调整的模组加栏位即可。"))
+    p.finish("12_Update")

@@ -4,7 +4,7 @@
 
 Want shiny skin and matte gloves? A **mask** is a picture of where the shine goes. White adds shine, black keeps the surface matte.
 
-**New in 3.2 · a look for each character** — the OilSkin panel can keep a different look for the character on screen. Needs shared FX 3.2. [Details below](#a-look-for-each-character-32) · [Illustrated page](Docs/Guide/EN/11_CharacterSlot.png)
+**New in 3.2 · a look for each character** — the OilSkin panel can keep a different look for the character on screen. Needs shared FX 3.2. [Details below](#a-look-for-each-character-32) · [Illustrated page](Docs/Guide/EN/11_CharacterSlot.png) · [Updating from 3.1](Docs/Guide/EN/12_Update.png)
 
 **[Skin detail normal guide](Docs/Skin_Normal_EN.md)** · Use your skin mask to make fine texture and toggle back to the original in game.
 
@@ -36,4 +36,4 @@ When you choose skin detail, the toolkit automatically unchecks parts without an
 
 The toolkit saves shine masks as **BC7 sRGB** DDS files and detail normals as **linear BC7**. It automatically applies the sRGB transfer to mask coverage.
 
-[Full guide · all tools, manual INI setup, command-line examples and all twelve illustrated pages](Docs/Details_EN.md)
+[Full guide · all tools, manual INI setup, command-line examples and all thirteen illustrated pages](Docs/Details_EN.md)
