@@ -5,6 +5,7 @@
 Needs: pip install markdown Pillow
 """
 import argparse
+from datetime import date
 from base64 import b64encode, b64decode
 from hashlib import sha256
 from html import escape, unescape
@@ -227,7 +228,8 @@ html=f'''<!doctype html>
 <main><article>{fragment}</article></main><script>{js}</script></body></html>'''
 preview.write_text(html,encoding="utf8")
 
-release_date=re.search(r'OilSkin_Mask_Toolkit_[\w.-]+_(\d{4}-\d{2}-\d{2})\.zip',text)[1]
+dated=re.search(r'OilSkin_Mask_Toolkit_[\w.-]+_(\d{4}-\d{2}-\d{2})\.zip',text)
+release_date=dated[1] if dated else date.today().isoformat()  # 3.2+: zip names have no date
 zip_path=release/f"아카라이브_게시용_본문과_그림_{release_date}.zip"
 members=[preview,md,plain,*sorted((bundle/"이미지").glob("*.png"))]
 with ZipFile(zip_path,"w",ZIP_DEFLATED,compresslevel=9) as z:
