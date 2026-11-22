@@ -77,7 +77,7 @@ def _decode(data):
 
 def hooked_lines(source):
     """1-based line numbers of the draws that already run this toolkit's gloss hook."""
-    begin = re.compile(r"run\s*=\s*commandlistoilskinmasktk([0-9a-f]{16})begin")
+    begin = re.compile(r"run\s*=\s*commandlistoilskinmasktk([0-9a-f]{16})begin\d*")
     lines = [_code(line) for line in _lines(_decode(source)[2])]
     found = set()
     for start, code in enumerate(lines):
@@ -102,21 +102,71 @@ def _eol(line, default):
     return "\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else "\r" if line.endswith("\r") else default
 
 
-def _names(token):
-    return (f"ResourceOilSkinMaskTK{token}", f"CommandListOilSkinMaskTK{token}Begin",
+def _names(token, number=1):
+    """Names of mask number (1, 2, ...) in one managed block. All masks share the End list."""
+    suffix = "" if number == 1 else str(number)
+    return (f"ResourceOilSkinMaskTK{token}{suffix}", f"CommandListOilSkinMaskTK{token}Begin{suffix}",
             f"CommandListOilSkinMaskTK{token}End")
 
 
-def _definitions(token, relative):
+_GUARD = r"if $\KatFXMatcap\oilSkin != 0 && $\KatFXMatcap\oilStrength > 0"
+
+
+def _definitions(token, relative, *more):
+    """The managed block. relative is the first mask; more masks (other textures of this INI,
+    such as a separate lower-body texture) follow with their own resource and Begin list.
+    With one mask the block is exactly as written by toolkit 3.1."""
     resource, begin, end = _names(token)
-    guard = r"if $\KatFXMatcap\oilSkin != 0 && $\KatFXMatcap\oilStrength > 0"
-    return [
+    lines = [
         f"{MARK}begin {token}", f"[{resource}]", f"filename = {relative}", "",
-        f"[{begin}]", guard, f"    ps-t126 = {resource}",
+        f"[{begin}]", _GUARD, f"    ps-t126 = {resource}",
         r"    run = CommandList\KatFXMatcap\OilSkinMasked", "endif", "",
-        f"[{end}]", guard, r"    run = CommandList\KatFXMatcap\Clear", "endif",
-        f"{MARK}end {token}",
+        f"[{end}]", _GUARD, r"    run = CommandList\KatFXMatcap\Clear", "endif",
     ]
+    for number, path in enumerate(more, 2):
+        resource, begin, _ = _names(token, number)
+        lines += ["", f"[{resource}]", f"filename = {path}", "",
+                  f"[{begin}]", _GUARD, f"    ps-t126 = {resource}",
+                  r"    run = CommandList\KatFXMatcap\OilSkinMasked", "endif"]
+    return lines + [f"{MARK}end {token}"]
+
+
+_BLOCK_MASK = re.compile(r"filename\s*=\s*(.+)")
+
+
+def hooked_masks(source):
+    """{1-based draw line: mask filename} for draws hooked by this INI's managed block."""
+    masks = block_masks(source)
+    lines = [_code(line) for line in _lines(_decode(source)[2])]
+    begin = re.compile(r"run\s*=\s*commandlistoilskinmasktk[0-9a-f]{16}begin(\d*)")
+    found = {}
+    for start, code in enumerate(lines):
+        hook = begin.fullmatch(code.casefold())
+        if not hook:
+            continue
+        number = int(hook[1] or 1)
+        for index in range(start + 1, min(start + 80, len(lines))):
+            if DRAW.fullmatch(lines[index]):
+                if number <= len(masks):
+                    found[index + 1] = masks[number - 1]
+                break
+    return found
+
+
+def block_masks(source):
+    """The mask filenames (INI-relative, in order) of this INI's managed block, or []."""
+    lines = _lines(_decode(source)[2])
+    markers = [i for i, line in enumerate(lines) if line.strip().startswith(MARK)]
+    if len(markers) != 2:
+        return []
+    found = []
+    for i in range(markers[0], markers[1]):
+        heading = HEADER.fullmatch(_code(lines[i]))
+        if heading and heading[1].strip().casefold().startswith("resourceoilskinmasktk"):
+            value = _BLOCK_MASK.fullmatch(_code(lines[i + 1])) if i + 1 < markers[1] else None
+            if value:
+                found.append(value[1].strip())
+    return found
 
 
 def _sections(lines):
@@ -342,13 +392,24 @@ def plan_ini(ini, source, selected_draws, mask, *, mod_root=None, slot=None):
         if not match:
             raise error
         token = match[1]
-        definitions = _definitions(token, relative)
-        if [line.rstrip("\r\n") for line in lines[first:last + 1]] != definitions:
+        masks = block_masks(source)
+        if not masks or [line.rstrip("\r\n") for line in lines[first:last + 1]] != _definitions(token, *masks):
             raise error
-        resource, begin, end = _names(token)
-        if any(len(starts.get(name.casefold(), [])) != 1 for name in (resource, begin, end)):
-            raise error
-        begins = {i for i, line in enumerate(lines) if _code(line).casefold() == f"run = {begin}".casefold()}
+        for number in range(1, len(masks) + 1):
+            if any(len(starts.get(name.casefold(), [])) != 1 for name in _names(token, number)):
+                raise error
+        # A mask already in the block is reused; a new one (another texture) is added to it.
+        known = [m.casefold() for m in masks]
+        number = known.index(relative.casefold()) + 1 if relative.casefold() in known else len(masks) + 1
+        resource, begin, end = _names(token, number)
+        if number > len(masks):
+            if any(name.casefold() in text.casefold() for name in (resource, begin)):
+                raise ValueError("Generated INI names are already in use. Review the existing patch.")
+            block = _definitions(token, *masks, relative)
+        else:
+            block = None
+        any_begin = re.compile(rf"run = commandlistoilskinmasktk{token.casefold()}begin\d*")
+        begins = {i for i, line in enumerate(lines) if any_begin.fullmatch(re.sub(r"\s*=\s*", " = ", _code(line)).casefold())}
         ends = {i for i, line in enumerate(lines) if _code(line).casefold() == f"run = {end}".casefold()}
         hooked = {i + 1 for i in begins}
         if ends != {i + 1 for i in hooked} or not all(i < len(lines) and DRAW.fullmatch(_code(lines[i])) for i in hooked):
@@ -361,6 +422,12 @@ def plan_ini(ini, source, selected_draws, mask, *, mod_root=None, slot=None):
         if not positions:
             return source
         definitions = ()
+        if block is not None:
+            newline_here = _eol(lines[first], "\r\n")
+            lines = lines[:first] + [line + newline_here for line in block[:-1]] + [lines[last].rstrip("\r\n") + _eol(lines[last], "")] + lines[last + 1:]
+            # Line numbers after the block move; the block sits after every draw it hooks.
+            shift = len(block) - (last - first + 1)
+            positions = {p + shift if p > last else p for p in positions}
     else:
         _check_fx(ini, ranges, namespace, positions, set(), mod_root)
         # Use a file-specific suffix so separate INIs sharing a namespace do not

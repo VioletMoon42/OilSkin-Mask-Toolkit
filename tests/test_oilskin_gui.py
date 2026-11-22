@@ -109,6 +109,22 @@ class Gui(unittest.TestCase):
         self.assertTrue((self.mod / picture).is_file())
         self.assertTrue(self.app.slot_button.instate(["disabled"]))
 
+    def test_another_texture_starts_a_new_mask(self):
+        self.preview_and_apply()
+        self.app.load_draws()
+        self.assertEqual(self.app.mode.get(), "file")
+        hooked = sorted(self.app.hooked)
+        other = [d.id for d in self.app.rows if d.id not in self.app.hooked]
+        # Pretend the mod draws its connected part and the rest from two textures.
+        self.app.groups = [([Path("Upper.dds")], tuple(hooked)), ([Path("Lower.dds")], tuple(other))]
+        self.app.choose_group(1)
+        self.assertEqual(self.app.mode.get(), "edit")
+        self.assertEqual(self.app.source.get(), "")
+        self.assertIn("Lower.dds", self.app.message.get())
+        self.app.choose_group(0)
+        self.assertEqual(self.app.mode.get(), "file")
+        self.assertTrue(self.app.source.get().endswith(".dds"))
+
     def test_older_connection_gets_its_slot_from_the_button(self):
         from oilskin_slot import slot_info
         original = self.ini.read_bytes()

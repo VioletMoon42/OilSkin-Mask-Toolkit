@@ -145,9 +145,9 @@ def parts(lang):
            T("부위가 맞으면 다음으로 갑니다. 마스크 편집기는 방금 고른 텍스처로 열립니다.",
              "When the parts look right, continue. The mask editor opens on the texture you picked.",
              "部位无误后进入下一步。遮罩编辑器会直接打开刚才选的贴图。"))
-    p.note(T("이미 광택을 연결한 INI를 열면 연결된 부위에 ‘광택 연결됨’이 표시됩니다. 다른 부위를 더 체크하면 같은 마스크로 추가됩니다.",
-             "When an INI already has shine, its connected parts are marked “shine connected”. Check more parts to add them with the same mask.",
-             "打开已连接光泽的 INI 时，已连接的部位会标注“已连接光泽”。再勾选其他部位，会用同一张遮罩追加。"))
+    p.note(T("이미 광택을 연결한 INI를 열면 연결된 부위에 ‘광택 연결됨’이 표시됩니다. 다른 부위를 더 체크하면 같은 마스크로 추가되고, 다른 텍스처 버튼을 누르면 그 텍스처의 마스크를 새로 만듭니다.",
+             "When an INI already has shine, its connected parts are marked “shine connected”. Check more parts to add them with the same mask; click another texture to make a mask for it.",
+             "打开已连接光泽的 INI 时，已连接的部位会标注“已连接光泽”。再勾选其他部位，会用同一张遮罩追加；点其他贴图的按钮会为它新建遮罩。"))
     p.finish("04_SelectParts")
 
 

@@ -5,7 +5,7 @@ import difflib
 import hashlib
 import ntpath
 from dataclasses import dataclass, field, replace
-from itertools import groupby
+from itertools import count, groupby
 from pathlib import Path, PureWindowsPath
 import re
 import sys
@@ -18,7 +18,7 @@ from create_oilskin_body_mask import (
 )
 from oilskin_draw_mask import bake_draws, scan_draws
 from oilskin_mask_dds import game_mask, read_coverage, selection_payload
-from oilskin_ini_patch import MARK, ExistingHookError, _decode, _lines, plan_ini
+from oilskin_ini_patch import MARK, ExistingHookError, _decode, _lines, block_masks, plan_ini
 from oilskin_normal import DEFAULT_NORMAL_KEY, NormalPartsError
 from oilskin_install_files import UndoBlocked, add_slot_to_ini, check_sources, commit_normal, commit_pair, undo_install
 from oilskin_slot import character_id, default_name, name_picture, slot_info
@@ -145,6 +145,28 @@ class Plan:
                            extra=self.extra)
 
 
+def _same_bytes(path, data):
+    return path.is_file() and not path.is_symlink() and path.read_bytes() == data
+
+
+def _mask_for_this_texture(ini, dds, mask_bytes, known):
+    """The DDS name for this mask. When the INI already has a toolkit mask under that name with
+    other contents, this is a mask for another texture of the INI (a separate lower body, say):
+    reuse a block mask with the same bytes, or take the next free name (OilSkin_Body_Mask_2.dds)."""
+    def key(path):
+        return path.relative_to(ini.parent).as_posix().casefold()
+    if key(dds) not in known or _same_bytes(dds, mask_bytes) or not dds.exists():
+        return dds
+    for name in known.values():
+        path = ini.parent / name.replace("\\", "/")
+        if _same_bytes(path, mask_bytes):
+            return path
+    for number in count(2):
+        candidate = dds.with_name(f"{dds.stem}_{number}{dds.suffix}")
+        if key(candidate) not in known and not candidate.exists() and not candidate.is_symlink():
+            return candidate
+
+
 def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.dds", effect="mask",
               normal_key=DEFAULT_NORMAL_KEY, normal_intensity=20, mask_source=None,
               character_slot=True, panel_name=None):
@@ -177,6 +199,12 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
         # A gloss connected before the slots existed gets its slot from add_character_slot,
         # so that adding parts keeps matching its installation record.
         fresh = MARK not in _decode(original)[2]
+        known = {} if fresh else {m.replace("\\", "/").casefold(): m for m in block_masks(original)}
+        dds = _mask_for_this_texture(ini, dds, mask_bytes, known)
+        new_mask = not fresh and dds.relative_to(ini.parent).as_posix().casefold() not in known
+        if effect == "both" and new_mask:
+            raise ValueError("Shine + skin detail cannot add a mask for another texture. "
+                             "Apply Shine only first, then add skin detail.")
         slot_id = character_id(root, ini) if character_slot and fresh else None
         patched = plan_ini(ini, original, draws, dds, mod_root=root, slot=slot_id)
         info = slot_info(patched)

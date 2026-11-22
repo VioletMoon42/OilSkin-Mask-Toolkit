@@ -273,15 +273,18 @@ class AddDraws(ToolkitCase):
         number = re.compile(rb"char_id = \d+")
         self.assertEqual(number.sub(b"", (a / "Body.ini").read_bytes()), number.sub(b"", (b / "Body.ini").read_bytes()))
 
-    def test_a_different_mask_is_still_refused(self):
+    def test_a_connected_part_keeps_its_mask(self):
+        # Another mask is for parts without gloss yet (another texture, see TwoMasks). A part that
+        # is already connected is not moved to a different mask.
         mod = self.tmp / "mod"
         ini = make_mod(mod)
         self.install(mod, draws="1")
         before = ini.read_bytes()
-        code, out = cli(mod, "--ini", "Body.ini", "--draws", "2", "--grid", "2x2", "--cells", "2",
+        code, out = cli(mod, "--ini", "Body.ini", "--draws", "1", "--grid", "2x2", "--cells", "2",
                         "--diffuse", "BodyDiffuse.dds", "--apply")
         self.assertEqual(code, 2, out)
         self.assertEqual(ini.read_bytes(), before)
+        self.assertFalse((mod / "OilSkin_Body_Mask_2.dds").exists())
 
 
 class LegacyEncodings(ToolkitCase):
@@ -648,6 +651,88 @@ class CharacterSlots(ToolkitCase):
                         "--diffuse", "Face/BodyDiffuse.dds", "--apply")
         self.assertEqual(code, 0, out)
         self.assertEqual(self.slot(mod / "Body.ini")[1], self.slot(sub / "Body.ini")[1])
+
+
+class TwoMasks(ToolkitCase):
+    """One INI whose skin is in two textures (upper and lower body): a mask for each (3.2.1)."""
+
+    def two(self, mod, *first, second=("--draws", "2", "--grid", "2x2", "--cells", "2", "--diffuse", "BodyDiffuse.dds")):
+        self.install(mod, *first, draws="1")
+        code, out = cli(mod, "--ini", "Body.ini", *second, "--apply")
+        self.assertEqual(code, 0, out)
+        return out
+
+    def test_second_mask_joins_the_installation_and_one_undo_removes_both(self):
+        from oilskin_ini_patch import block_masks, hooked_masks
+        for variant in (dict(), dict(newline="\n"), dict(constants=False), dict(encoding="utf-16-le", bom=b"\xff\xfe")):
+            with self.subTest(variant):
+                mod = self.tmp / f"m{len(list(self.tmp.iterdir()))}"
+                ini = make_mod(mod, **variant)
+                original = ini.read_bytes()
+                out = self.two(mod)
+                self.assertIn("OilSkin_Body_Mask_2.dds", out)
+                data = ini.read_bytes()
+                self.assertEqual(block_masks(data), ["OilSkin_Body_Mask.dds", "OilSkin_Body_Mask_2.dds"])
+                self.assertEqual(sorted(hooked_masks(data).values()), ["OilSkin_Body_Mask.dds", "OilSkin_Body_Mask_2.dds"])
+                token = self.slot_token(ini)
+                self.assertEqual(data.decode(variant.get("encoding", "utf-8")).count(f"run = CommandListOilSkinSlotTK{token}Begin"), 2)
+                # More parts of the second texture reuse its mask.
+                code, out = cli(mod, "--ini", "Body.ini", "--draws", "3", "--mask", "OilSkin_Body_Mask_2.dds",
+                                "--mask-name", "OilSkin_Body_Mask_2.dds", "--apply")
+                self.assertEqual(code, 0, out)
+                self.assertIn("Installed more draws", out)
+                self.assertEqual(len(block_masks(ini.read_bytes())), 2)
+                code, out = cli(mod, "--ini", "Body.ini", "--undo")
+                self.assertEqual(code, 0, out)
+                self.assertEqual(ini.read_bytes(), original)
+                self.assertEqual(self.leftovers(mod), [])
+
+    def slot_token(self, ini):
+        from oilskin_slot import slot_info
+        return slot_info(ini.read_bytes())[0]
+
+    def test_keep_edits_removes_every_mask(self):
+        mod = self.tmp / "mod"
+        ini = make_mod(mod)
+        original = ini.read_bytes()
+        self.two(mod)
+        ini.write_bytes(edit_like_a_user(ini.read_bytes()))
+        code, out = cli(mod, "--ini", "Body.ini", "--undo", "--keep-edits")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(ini.read_bytes(), edit_like_a_user(original))
+        self.assertEqual(self.leftovers(mod), [])
+
+    def test_slot_added_later_wraps_both_masks(self):
+        mod = self.tmp / "mod"
+        ini = make_mod(mod)
+        original = ini.read_bytes()
+        self.two(mod, "--no-slot")
+        code, out = cli(mod, "--ini", "Body.ini", "--add-slot", "--panel-name", "Rina")
+        self.assertEqual(code, 0, out)
+        token = self.slot_token(ini)
+        self.assertEqual(ini.read_bytes().decode("utf-8").count(f"run = CommandListOilSkinSlotTK{token}End"), 2)
+        code, out = cli(mod, "--ini", "Body.ini", "--undo")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(ini.read_bytes(), original)
+        self.assertEqual(self.leftovers(mod), [])
+
+    def test_shine_and_detail_cannot_add_a_new_mask(self):
+        mod = self.tmp / "mod"
+        ini = make_mod(mod)
+        self.install(mod, draws="1")
+        before = ini.read_bytes()
+        code, out = cli(mod, "--ini", "Body.ini", "--draws", "2", "--grid", "2x2", "--cells", "2",
+                        "--diffuse", "BodyDiffuse.dds", "--effect", "both", "--apply")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("Shine only", out)
+        self.assertEqual(ini.read_bytes(), before)
+
+    def test_a_single_mask_block_is_unchanged_from_3_1(self):
+        from oilskin_ini_patch import _definitions
+        lines = _definitions("0123456789ABCDEF", "OilSkin_Body_Mask.dds")
+        self.assertEqual(len(lines), 15)
+        self.assertEqual(lines[-1], "; OilSkinMaskToolkit v3 end 0123456789ABCDEF")
+        self.assertNotIn("Begin2", "\n".join(lines))
 
 
 class ManualSlots(unittest.TestCase):

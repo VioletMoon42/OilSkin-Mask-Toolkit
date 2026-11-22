@@ -657,10 +657,30 @@ def commit_pair(ini, original, patched, dds, payload, *, sources=None, extra=Non
                      mask_hash=mask_hash, before=_digest(original), after=_digest(patched))
         if extra:
             state["extra"] = {path.relative_to(ini.parent).as_posix(): _digest(data) for path, data in extra.items()}
-        if (receipt is not None and original != patched and current == original and not extra
-                and receipt["after"] == state["before"] and receipt["mask"] == state["mask"]
-                and receipt["mask_hash"] == mask_hash):
-            # More draws for the installation already recorded, with its own mask.
+        owned = {} if receipt is None else {receipt["mask"]: receipt["mask_hash"], **receipt.get("extra", {})}
+        same_install = (receipt is not None and original != patched and current == original and not extra
+                        and receipt["after"] == state["before"])
+        if same_install and state["mask"] not in owned:
+            # Another texture of this INI (a separate lower body, say) with a mask of its own. It joins
+            # the recorded installation, so one undo restores the original INI and removes every mask.
+            backup = _mask_backup(ini, receipt)
+            if not _regular(backup) or _digest_file(backup) != receipt["before"]:
+                raise ValueError(f"Backup missing or changed; inspect before undo: {backup}")
+            check_sources(sources or {})
+            _verify_mask(dds, mask_hash)
+            _refs(dds, mask_hash)
+            _publish(ini, {dds: payload})
+            try:
+                _write(ini, patched, replace=True, expected=original)
+            except BaseException:
+                _forget_claim(ini, dds, mask_hash)
+                raise
+            _write(state_path, _encode(dict(receipt, after=state["after"],
+                                            extra=dict(receipt.get("extra", {}), **{state["mask"]: mask_hash}))),
+                   replace=True)
+            return f"Installed {dds} for more draws in {ini}. Original backup: {backup}"
+        if same_install and owned.get(state["mask"]) == mask_hash:
+            # More draws for a mask already recorded (the first one or one added later).
             backup = _mask_backup(ini, receipt)
             if not _regular(backup) or _digest_file(backup) != receipt["before"]:
                 raise ValueError(f"Backup missing or changed; inspect before undo: {backup}")

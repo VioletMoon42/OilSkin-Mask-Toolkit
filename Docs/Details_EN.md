@@ -31,7 +31,7 @@ Press **F10** to reload the mod, then **Ctrl + Alt + O** to open the panel. If t
 
 Open **Apply_OilSkin_Mod.py** and switch to **English** in the upper-right corner if needed. Use **Open INI…** to select the character’s file. **Choose the texture to shine** at the top lists this mod’s textures as buttons. Click the body texture to check every part drawn with it. The mask editor then opens on that texture.
 
-To pick parts yourself, turn on **Choose in the list**. Use **Find parts** to search the draw list. Changing the search term keeps your checked parts. Group only parts that share one body texture. Parts that already have shine are marked **shine connected**. Check more parts and apply to add them with the same mask.
+To pick parts yourself, turn on **Choose in the list**. Use **Find parts** to search the draw list. Changing the search term keeps your checked parts. Group only parts that share one body texture. Apply parts of another texture in a second pass; that adds a mask for that texture (from 3.2.1). Parts that already have shine are marked **shine connected**. Check more parts and apply to add them with the same mask.
 
 Under **Next · Choose mask**, pick the method that matches your source.
 

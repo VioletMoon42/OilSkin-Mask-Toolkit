@@ -23,7 +23,7 @@ When you choose skin detail, the toolkit automatically unchecks parts without an
 
 **Back up and restore.** Each installation keeps the preceding INI as a `.bak` in the same folder. Click **INI / backup folder** to locate it, or **Restore this INI…** to undo the latest installation. Opening the backup folder can also extract the original INI stored inside an older skin detail record. If you edited the INI after applying, the toolkit offers to remove only its own lines and keeps your edits.
 
-**Add parts later.** When you reopen a connected INI, connected parts are marked **shine connected**. Check more parts and apply to add them with the same mask.
+**Add parts later.** When you reopen a connected INI, connected parts are marked **shine connected**. Check more parts and apply to add them with the same mask. If the skin is split across textures (upper and lower body, say), click the other texture and make a mask for it (from 3.2.1). The second mask is saved as `OilSkin_Body_Mask_2.dds`, and one Restore this INI… undoes both.
 
 ## A look for each character (3.2)
 

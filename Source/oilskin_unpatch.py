@@ -41,7 +41,7 @@ def _drop_mask(lines):
     if not begin or lines[last].strip() != f"{MARK}end {begin[1]}":
         raise _unclear()
     token = begin[1].casefold()
-    call = re.compile(rf"(?:pre\s+|post\s+)?run\s*=\s*commandlistoilskinmasktk{token}(?:begin|end)")
+    call = re.compile(rf"(?:pre\s+|post\s+)?run\s*=\s*commandlistoilskinmasktk{token}(?:begin\d*|end)")
     # The installer put one empty line between the INI and its definitions.
     start = first - 1 if first and _blank(lines[first - 1]) else first
     kept = [line for i, line in enumerate(lines)

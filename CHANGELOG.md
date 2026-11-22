@@ -3,6 +3,20 @@
 창 제목과 `Apply_OilSkin_Mod.py --version`에서 지금 쓰는 버전을 확인할 수 있습니다.
 The window title and `Apply_OilSkin_Mod.py --version` show the version in use.
 
+## 3.2.1 · 2026-11-22
+
+### 한국어
+
+- **상체·하체처럼 피부가 다른 텍스처에 나뉜 모드를 지원합니다.** 이미 광택을 연결한 INI에서 다른 텍스처 버튼을 누르면 그 텍스처의 마스크를 새로 만들어 같은 INI에 더합니다. 두 번째 마스크는 `OilSkin_Body_Mask_2.dds`로 저장되고, 연결된 텍스처의 부위는 그 텍스처의 마스크로 추가됩니다. ‘이 INI 복구…’ 한 번에 모든 마스크와 연결이 원래대로 돌아가고, 캐릭터 슬롯도 모든 마스크의 부위를 감쌉니다.
+- 새 마스크를 더할 때는 ‘광택만’으로 적용하세요. ‘광택 + 잔결 노말’로는 새 마스크를 더하지 않습니다.
+- 마스크가 하나인 INI는 3.2.0과 한 글자도 다르지 않게 씁니다.
+
+### English
+
+- **Mods whose skin is split across textures** (upper and lower body, say) are supported. In an INI that already has shine, click another texture to make a mask for it; it joins the same INI as `OilSkin_Body_Mask_2.dds`, and more parts of a connected texture reuse that texture's mask. One Restore this INI… undoes every mask, and the character slot wraps the parts of every mask.
+- Add a new mask with Shine only. Shine + skin detail does not add a new mask.
+- An INI with one mask is written exactly as in 3.2.0.
+
 ## 3.2.0 · 2026-11-21
 
 ### 한국어

@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
-__version__ = "3.2.0"  # Shown in window titles, --version and error reports.
+__version__ = "3.2.1"  # Shown in window titles, --version and error reports.
 
 
 def _preference_path():
@@ -135,6 +135,7 @@ def install_warning(title, error):
           "INI changed since", "INI changed while", "File changed before replacement", "The normal preview used a different INI"),
          "미리보기 뒤 입력 파일이 바뀌었습니다. INI를 다시 열고 부위를 선택한 뒤 ‘변경 미리보기’를 누르세요."),
         (("Use a plain DDS filename",), "폴더 경로 없이 확장자가 .dds인 파일 이름을 입력하세요."),
+        (("Shine + skin detail cannot add a mask",), "다른 텍스처에 광택을 더할 때는 먼저 ‘광택만’으로 적용한 뒤 잔결 노말을 따로 적용하세요."),
         (("Generated normal filename is already in use",), "같은 이름의 잔결 DDS가 있습니다. 현재 파일을 따로 보관하고 이전 설치의 복구 여부를 확인하세요."),
         (("The supplied DDS must have nonzero", "Select a non-empty skin area", "피부를 선택한 마스크가 필요", "The skin mask has no coverage"),
          "마스크에 선택된 피부가 없습니다. 편집기에서 피부를 추가하거나 흰색 피부 영역이 있는 DDS를 고르세요."),
@@ -407,6 +408,12 @@ ENGLISH = {
     "적용한 뒤 INI나 DDS가 바뀌어서 적용 전 상태 그대로는 되돌릴 수 없습니다.\n\n툴킷이 넣은 줄만 지우고, 직접 고친 내용과 바뀐 DDS는 그대로 둘까요?\n지금 INI는 같은 폴더에 {name}.before-oilskin-undo.bak으로 보관합니다.":
         "The INI or a DDS changed after installation, so the exact pre-install state cannot be restored.\n\nRemove only the lines this toolkit added and keep your own edits and the changed DDS?\nThe current INI is saved beside it as {name}.before-oilskin-undo.bak.",
     "복구하지 않았습니다. INI와 DDS는 그대로입니다.": "Nothing was restored. The INI and DDS are unchanged.",
+    "이미 광택이 연결된 INI입니다. 연결된 텍스처의 부위는 같은 마스크로 추가되고, 다른 텍스처 버튼을 누르면 그 텍스처의 마스크를 새로 만듭니다.":
+        "This INI already has shine. Parts of a connected texture join with the same mask; click another texture to make a new mask for it.",
+    "{name}에는 아직 광택이 없습니다. ‘다음 · 마스크 선택’에서 이 텍스처의 마스크를 새로 만드세요.":
+        "{name} has no shine yet. Make a mask for this texture under Next · Choose mask.",
+    "다른 텍스처에 광택을 더할 때는 먼저 ‘광택만’으로 적용한 뒤 잔결 노말을 따로 적용하세요.":
+        "To add shine to another texture, apply Shine only first, then add skin detail separately.",
     "이미 광택이 연결된 INI입니다. 부위를 더 체크하면 같은 마스크로 추가합니다.":
         "This INI already has shine connected. Check more parts to add them with the same mask.",
     "광택 연결됨": "shine connected",
@@ -945,6 +952,12 @@ CHINESE = {
         '应用之后 INI 或 DDS 发生了变化，无法原样还原到应用前的状态。\n\n要只删除工具添加的行，并保留你自己的修改和已改变的 DDS 吗？\n当前 INI 会以 {name}.before-oilskin-undo.bak 保存在同一文件夹。',
     '복구하지 않았습니다. INI와 DDS는 그대로입니다.':
         '没有还原。INI 和 DDS 保持不变。',
+    '이미 광택이 연결된 INI입니다. 연결된 텍스처의 부위는 같은 마스크로 추가되고, 다른 텍스처 버튼을 누르면 그 텍스처의 마스크를 새로 만듭니다.':
+        '此 INI 已连接光泽。已连接贴图的部位会用同一遮罩添加；点其他贴图按钮会为该贴图新建遮罩。',
+    '{name}에는 아직 광택이 없습니다. ‘다음 · 마스크 선택’에서 이 텍스처의 마스크를 새로 만드세요.':
+        '{name} 还没有光泽。请在“下一步 · 选择遮罩”中为这张贴图新建遮罩。',
+    '다른 텍스처에 광택을 더할 때는 먼저 ‘광택만’으로 적용한 뒤 잔결 노말을 따로 적용하세요.':
+        '要给另一张贴图加光泽，请先用“仅光泽”应用，再单独添加细纹法线。',
     '이미 광택이 연결된 INI입니다. 부위를 더 체크하면 같은 마스크로 추가합니다.':
         '此 INI 已经连接了光泽。再勾选其他部位，会用同一张遮罩追加。',
     '광택 연결됨':

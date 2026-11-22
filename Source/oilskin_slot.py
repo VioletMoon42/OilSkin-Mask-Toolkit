@@ -109,7 +109,7 @@ def add_slot(source, char_id):
     n = names(token)
     existing = _slot_range(lines, token)
     newline = next((_eol(line, "\n") for line in lines if line.endswith(("\r", "\n"))), "\r\n")
-    hook_begin = f"commandlistoilskinmasktk{token}begin".casefold()
+    hook_begin = re.compile(rf"commandlistoilskinmasktk{token.casefold()}begin\d*")  # every mask of the block
     hook_end = f"commandlistoilskinmasktk{token}end".casefold()
     slot_begin, slot_end = n["begin"].casefold(), n["end"].casefold()
     constants_at = None
@@ -124,7 +124,7 @@ def add_slot(source, char_id):
         target = _run(_code(line))
         indent = line[:len(line) - len(line.lstrip(" \t"))]
         ending = _eol(line, newline)
-        if target == hook_begin and (i == 0 or _run(_code(lines[i - 1])) != slot_begin):
+        if target and hook_begin.fullmatch(target) and (i == 0 or _run(_code(lines[i - 1])) != slot_begin):
             out.append(f"{indent}run = {n['begin']}{ending}")
         out.append(line)
         if i == constants_at:

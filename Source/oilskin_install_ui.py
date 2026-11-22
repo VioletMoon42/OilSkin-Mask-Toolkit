@@ -10,7 +10,7 @@ from PIL import Image, ImageTk
 from create_oilskin_body_mask import dds_resources
 from oilskin_draw_mask import ini_paths
 from oilskin_flow import analyze, texture_groups
-from oilskin_ini_patch import ExistingHookError, hooked_lines
+from oilskin_ini_patch import ExistingHookError, hooked_lines, hooked_masks
 from oilskin_install_files import (UndoBlocked, add_slot_to_ini, can_undo, ini_backup_path, installed_mask,
                                    rollback_preview, undo_install)
 from oilskin_mask_editor import select_mask
@@ -136,6 +136,7 @@ class InstallWindow:
         self.rows = []
         self.checked = set()
         self.hooked = set()
+        self.hook_masks = {}   # draw id -> the mask DDS that already connects it
         self.groups = []
         self.preferred_atlas = None
         self.range_anchor = None
@@ -577,6 +578,7 @@ class InstallWindow:
     def load_draws(self):
         self.tabs.select(self.target)
         self.rows, self.checked, self.hooked = [], set(), set()
+        self.hook_masks = {}
         self.groups, self.preferred_atlas = [], None
         self.range_anchor = None
         self.edited = self.shown_bytes = None
@@ -608,16 +610,19 @@ class InstallWindow:
                     self.message.set("위에서 텍스처를 고르면 그 텍스처를 쓰는 부위가 모두 선택됩니다.")
                 connected = hooked_lines(snapshot)
                 self.hooked = {d.id for d in rows if d.line in connected}
+                masks = hooked_masks(snapshot)
+                self.hook_masks = {d.id: ini.parent / masks[d.line].replace("\\", "/") for d in rows if d.line in masks}
                 if has_gloss(snapshot) and not slot_info(snapshot):
                     self.slot_button.state(["!disabled"])
                 mask = installed_mask(ini) if self.hooked else None
                 if mask is not None:
-                    # More parts can join the recorded installation only with its own mask.
+                    # More parts of a connected texture join with that texture's own mask; a texture
+                    # without gloss yet (choose_group) gets a new mask of its own.
                     self.mode.set("file")
                     self.source.set(str(mask))
                     self.message.set("광택과 잔결이 연결된 INI입니다. 부위를 바꾸려면 ‘이 INI 복구…’로 잔결부터 되돌리세요."
                                      if b"$skin_detail_normal" in snapshot else
-                                     "이미 광택이 연결된 INI입니다. 부위를 더 체크하면 같은 마스크로 추가합니다.")
+                                     "이미 광택이 연결된 INI입니다. 연결된 텍스처의 부위는 같은 마스크로 추가되고, 다른 텍스처 버튼을 누르면 그 텍스처의 마스크를 새로 만듭니다.")
             except (OSError, ValueError) as exc:
                 self.message.set(exc.args[0] if len(exc.args) == 1 and isinstance(exc.args[0], str) else str(exc))
         else:
@@ -671,6 +676,17 @@ class InstallWindow:
         self.selection_changed()
         self.message.set("{name}을(를) 쓰는 부위 {count}개를 체크했습니다. 목록에서 빼거나 더할 수 있습니다.",
                          name=files[0].name, count=len(ids))
+        if self.hook_masks:
+            # An INI can carry one mask per texture (upper and lower body in separate textures, say).
+            mask = next((self.hook_masks[i] for i in ids if i in self.hook_masks), None)
+            if mask is not None:
+                self.mode.set("file")
+                self.source.set(str(mask))
+            else:
+                self.mode.set("edit")
+                self.source.set("")
+                self.message.set("{name}에는 아직 광택이 없습니다. ‘다음 · 마스크 선택’에서 이 텍스처의 마스크를 새로 만드세요.",
+                                 name=files[0].name)
 
     def filter_rows(self, *_):
         focus = self.draws.focus()
