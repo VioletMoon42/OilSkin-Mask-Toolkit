@@ -620,7 +620,7 @@ class InstallWindow:
                     # without gloss yet (choose_group) gets a new mask of its own.
                     self.mode.set("file")
                     self.source.set(str(mask))
-                    self.message.set("광택과 잔결이 연결된 INI입니다. 부위를 바꾸려면 ‘이 INI 복구…’로 잔결부터 되돌리세요."
+                    self.message.set("광택과 잔결이 연결된 INI입니다. 부위나 다른 텍스처의 마스크는 ‘광택만’으로 더할 수 있고 잔결은 그대로 남습니다. 잔결을 바꾸려면 ‘이 INI 복구…’로 잔결부터 되돌리세요."
                                      if b"$skin_detail_normal" in snapshot else
                                      "이미 광택이 연결된 INI입니다. 연결된 텍스처의 부위는 같은 마스크로 추가되고, 다른 텍스처 버튼을 누르면 그 텍스처의 마스크를 새로 만듭니다.")
             except (OSError, ValueError) as exc:

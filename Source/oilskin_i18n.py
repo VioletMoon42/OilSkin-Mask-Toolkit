@@ -427,8 +427,8 @@ ENGLISH = {
     "목록에서 직접 고르기": "Choose in the list",
     "위에서 텍스처를 고르면 그 텍스처를 쓰는 부위가 모두 선택됩니다.": "Pick a texture above to select every part drawn with it.",
     "INI를 열면 이 모드의 텍스처가 여기에 표시됩니다.": "Open an INI to see this mod's textures here.",
-    "광택과 잔결이 연결된 INI입니다. 부위를 바꾸려면 ‘이 INI 복구…’로 잔결부터 되돌리세요.":
-        "This INI has shine and skin detail connected. To change parts, undo the skin detail first with Restore this INI….",
+    "광택과 잔결이 연결된 INI입니다. 부위나 다른 텍스처의 마스크는 ‘광택만’으로 더할 수 있고 잔결은 그대로 남습니다. 잔결을 바꾸려면 ‘이 INI 복구…’로 잔결부터 되돌리세요.":
+        "This INI has shine and skin detail connected. Add parts or a mask for another texture with Shine only; the skin detail stays. To change the skin detail, undo it first with Restore this INI….",
     "텍스처를 고르면 그 텍스처를 쓰는 부위를 모두 체크합니다": "Pick a texture to check every part drawn with it",
     "텍스처 연결을 읽지 못했습니다. 아래 목록에서 직접 체크하세요.": "Texture links could not be read. Check parts in the list below.",
     "{name} 외 텍스처 {more}개 · 부위 {count}개": "{name} + {more} more textures · {count} part(s)",
@@ -978,8 +978,8 @@ CHINESE = {
         '在上方选择贴图，即可选中所有使用它的部位。',
     'INI를 열면 이 모드의 텍스처가 여기에 표시됩니다.':
         '打开 INI 后，这里会显示该模组的贴图。',
-    '광택과 잔결이 연결된 INI입니다. 부위를 바꾸려면 ‘이 INI 복구…’로 잔결부터 되돌리세요.':
-        '此 INI 已连接光泽和细纹。要更改部位，请先用“还原此 INI…”撤销细纹。',
+    '광택과 잔결이 연결된 INI입니다. 부위나 다른 텍스처의 마스크는 ‘광택만’으로 더할 수 있고 잔결은 그대로 남습니다. 잔결을 바꾸려면 ‘이 INI 복구…’로 잔결부터 되돌리세요.':
+        '此 INI 已连接光泽和细纹。可以用“仅光泽”添加部位或为其他贴图新建遮罩，细纹保持不变。要更改细纹，请先用“还原此 INI…”撤销细纹。',
     '텍스처를 고르면 그 텍스처를 쓰는 부위를 모두 체크합니다':
         '选择一张贴图，即可勾选所有使用它的部位',
     '텍스처 연결을 읽지 못했습니다. 아래 목록에서 직접 체크하세요.':

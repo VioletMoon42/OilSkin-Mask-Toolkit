@@ -716,6 +716,47 @@ class TwoMasks(ToolkitCase):
         self.assertEqual(ini.read_bytes(), original)
         self.assertEqual(self.leftovers(mod), [])
 
+    def test_under_a_skin_detail_layer(self):
+        """Adding the upper body (a new mask) to an INI whose lower body has shine and skin detail.
+        The detail stays; undo peels the layers in order back to the original."""
+        from oilskin_ini_patch import block_masks
+        lower = ("--draws", "2", "--grid", "2x2", "--cells", "2", "--diffuse", "BodyDiffuse.dds")
+        upper = ("--draws", "1", "--grid", "2x2", "--cells", "1", "--diffuse", "BodyDiffuse.dds", "--apply")
+        layouts = {
+            "layered": [(*lower, "--apply"), ("--draws", "2", "--effect", "normal", "--apply")],
+            "together": [(*lower, "--effect", "both", "--apply")],
+            "slot later": [(*lower, "--no-slot", "--apply"), ("--draws", "2", "--effect", "normal", "--apply"), ("--add-slot",)],
+        }
+        for name, steps in layouts.items():
+            with self.subTest(name):
+                mod = self.tmp / name.replace(" ", "_")
+                ini = make_mod(mod)
+                original = ini.read_bytes()
+                for step in steps:
+                    code, out = cli(mod, "--ini", "Body.ini", *step)
+                    self.assertEqual(code, 0, out)
+                code, out = cli(mod, "--ini", "Body.ini", *upper)
+                self.assertEqual(code, 0, out)
+                data = ini.read_bytes()
+                self.assertEqual(block_masks(data), ["OilSkin_Body_Mask.dds", "OilSkin_Body_Mask_2.dds"])
+                self.assertIn(b"$skin_detail_normal", data)
+                text = data.decode("utf-8")
+                if "OilSkinSlot" in text:
+                    token = self.slot_token(ini)
+                    self.assertEqual(text.count(f"run = CommandListOilSkinSlotTK{token}Begin"), 2)
+                # More parts of the same mask under the detail layer too.
+                code, out = cli(mod, "--ini", "Body.ini", "--draws", "3", "--mask", "OilSkin_Body_Mask_2.dds",
+                                "--mask-name", "OilSkin_Body_Mask_2.dds", "--apply")
+                self.assertEqual(code, 0, out)
+                for _ in range(len(steps) + 1):
+                    code, out = cli(mod, "--ini", "Body.ini", "--undo")
+                    if b"OilSkin" not in ini.read_bytes():
+                        break
+                    self.assertEqual(code, 0, out)
+                    self.assertNotIn(b"$skin_detail_normal", ini.read_bytes())
+                self.assertEqual(ini.read_bytes(), original)
+                self.assertEqual(self.leftovers(mod), [])
+
     def test_shine_and_detail_cannot_add_a_new_mask(self):
         mod = self.tmp / "mod"
         ini = make_mod(mod)

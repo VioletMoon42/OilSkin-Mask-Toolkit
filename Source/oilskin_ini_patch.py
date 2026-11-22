@@ -411,8 +411,16 @@ def plan_ini(ini, source, selected_draws, mask, *, mod_root=None, slot=None):
         any_begin = re.compile(rf"run = commandlistoilskinmasktk{token.casefold()}begin\d*")
         begins = {i for i, line in enumerate(lines) if any_begin.fullmatch(re.sub(r"\s*=\s*", " = ", _code(line)).casefold())}
         ends = {i for i, line in enumerate(lines) if _code(line).casefold() == f"run = {end}".casefold()}
-        hooked = {i + 1 for i in begins}
-        if ends != {i + 1 for i in hooked} or not all(i < len(lines) and DRAW.fullmatch(_code(lines[i])) for i in hooked):
+        # Begin, the draw, End. A detail-normal layer may put its own lines on either side of the draw.
+        hooked, closed = set(), set()
+        for b in begins:
+            draw = next((i for i in range(b + 1, min(b + 80, len(lines))) if DRAW.fullmatch(_code(lines[i]))), None)
+            close = next((i for i in range(draw + 1, min(draw + 80, len(lines))) if i in ends), None) if draw is not None else None
+            if close is None or any(i in begins for i in range(b + 1, close)):
+                raise error
+            hooked.add(draw)
+            closed.add(close)
+        if closed != ends:
             raise error
         slot_names = {f"run = commandlistoilskinslottk{token}{part}".casefold() for part in ("begin", "end")}
         slots = {i for i, line in enumerate(lines) if re.sub(r"\s*=\s*", " = ", _code(line)).casefold() in slot_names}

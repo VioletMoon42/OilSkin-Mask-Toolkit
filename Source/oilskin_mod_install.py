@@ -18,9 +18,9 @@ from create_oilskin_body_mask import (
 )
 from oilskin_draw_mask import bake_draws, scan_draws
 from oilskin_mask_dds import game_mask, read_coverage, selection_payload
-from oilskin_ini_patch import MARK, ExistingHookError, _decode, _lines, block_masks, plan_ini
+from oilskin_ini_patch import DRAW, MARK, ExistingHookError, _code, _decode, _lines, _sections, block_masks, plan_ini
 from oilskin_normal import DEFAULT_NORMAL_KEY, NormalPartsError
-from oilskin_install_files import UndoBlocked, add_slot_to_ini, check_sources, commit_normal, commit_pair, undo_install
+from oilskin_install_files import UndoBlocked, add_slot_to_ini, commit_under_normal, normal_base, check_sources, commit_normal, commit_pair, undo_install
 from oilskin_slot import character_id, default_name, name_picture, slot_info
 from oilskin_i18n import Message, __version__, tr
 
@@ -102,6 +102,7 @@ class Plan:
     mask_patch: bytes | None = None
     slot_id: int | None = None  # character number of the panel's character slot
     extra: dict = field(default_factory=dict)  # new name picture: {filename: DDS bytes}
+    base_patched: bytes | None = None  # with a skin-detail layer on top: the INI before it, with the new parts
 
     @property
     def diff(self):
@@ -141,8 +142,33 @@ class Plan:
                 files[self.dds.name] = self.payload
                 files.update(self.extra)
             return commit_normal(self.ini, self.original, self.patched, files, self.source_hashes, mod_root=self.root)
+        if self.base_patched is not None:
+            return commit_under_normal(self.ini, self.original, self.patched, self.base_patched, self.dds, self.payload)
         return commit_pair(self.ini, self.original, self.patched, self.dds, self.payload, sources=self.source_hashes,
                            extra=self.extra)
+
+
+def _draws_in(ini, current, base, draws):
+    """The same draws, numbered by their lines in base (the INI before a skin-detail layer).
+
+    The detail layer adds no draw lines, so the n-th identical drawindexed of a section is the
+    same draw in both versions."""
+    def table(source):
+        found = {}
+        for section, entries in _sections(_lines(_decode(source)[2]))[1].items():
+            for index, code in entries:
+                match = DRAW.fullmatch(code)
+                if match:
+                    found.setdefault((section, tuple(map(int, match.groups()))), []).append(index + 1)
+        return found
+    now, before = table(current), table(base)
+    mapped = []
+    for draw in draws:
+        key = (draw.section.casefold(), (draw.count, draw.first, draw.base))
+        if draw.line not in now.get(key, []) or len(now[key]) != len(before.get(key, [])):
+            raise ValueError("Could not find the selected parts in the INI before its skin-detail layer.")
+        mapped.append(replace(draw, line=before[key][now[key].index(draw.line)]))
+    return mapped
 
 
 def _same_bytes(path, data):
@@ -191,6 +217,7 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
     patched = original
     slot_id = None
     extra = {}
+    base = base_patched = None
     if effect != "normal":
         exported = game_mask(mask_bytes)
         if source == dds and exported != mask_bytes:
@@ -207,6 +234,13 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
                              "Apply Shine only first, then add skin detail.")
         slot_id = character_id(root, ini) if character_slot and fresh else None
         patched = plan_ini(ini, original, draws, dds, mod_root=root, slot=slot_id)
+        base = None if fresh else normal_base(ini)
+        if base is not None:
+            if effect != "mask":
+                raise ValueError("Undo the newer normal-detail installation before editing this mask: " + str(ini))
+            # A skin-detail layer is on top: the same parts go into the INI from before it as well.
+            base_patched = (plan_ini(ini, base, _draws_in(ini, original, base, draws), dds, mod_root=root)
+                            if MARK in _decode(base)[2] else base)
         info = slot_info(patched)
         if info and not slot_info(original):
             extra[info[2]] = name_picture(panel_name or default_name(root, ini))
@@ -224,7 +258,8 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
         if path.is_file() and path.read_bytes() != contents:
             raise ValueError(f"Another file uses the name picture filename. Preserving it: {path}")
     plan = Plan(root, ini, dds, ids, original, patched, mask_bytes, effect, normal_key, normal_intensity,
-                slot_id=slot_id, extra=extra)
+                slot_id=slot_id, extra=extra,
+                base_patched=base_patched if effect == "mask" and not fresh and base is not None else None)
     if source is not None:
         plan.source_hashes[source] = source_hash
     if effect != "mask":

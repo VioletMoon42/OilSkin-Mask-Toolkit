@@ -13,7 +13,7 @@ import shutil
 import tempfile
 
 import oilskin_i18n
-from oilskin_ini_patch import _code, _decode, _lines, HEADER
+from oilskin_ini_patch import MARK as MASK_MARK, _code, _decode, _lines, HEADER
 from oilskin_unpatch import strip_hooks
 
 
@@ -752,6 +752,73 @@ def commit_pair(ini, original, patched, dds, payload, *, sources=None, extra=Non
                 _undo(ini, state)
             raise
         return f"Installed {dds} and {ini}. Original backup: {backup}"
+
+
+def normal_base(ini):
+    """The INI as it was before its active skin-detail layer, or None when there is no such layer."""
+    state = _normal_record(_ini_path(ini))
+    return None if state is None else b64decode(state["original"], validate=True)
+
+
+def commit_under_normal(ini, current, final, base_patched, dds, payload):
+    """Add gloss parts (and their mask, if new) to an INI that has a skin-detail layer on top.
+
+    The detail lines stay. final is the current INI with the new parts; base_patched is the INI from
+    before the detail layer with the same parts. The detail record learns base_patched as its
+    original and final as its result, and the mask is owned by the lower gloss record (or, when gloss
+    and detail were installed together, by the detail record), so each undo still restores exactly.
+    """
+    ini = _ini_path(ini)
+    if final == current:
+        return f"Already installed: {ini}"
+    dds = _dds_path(ini, dds)
+    digest = _digest(payload)
+    relative = dds.relative_to(ini.parent).as_posix()
+    normal_path, mask_path = _sidecar(ini, NORMAL_SUFFIX), _sidecar(ini, STATE_SUFFIX)
+    with _lock(ini), _lock(dds):
+        normal = _normal_record(ini)
+        if normal is None or ini.read_bytes() != current or not _normal_active(normal, current):
+            raise ValueError(f"INI changed since the patch was prepared: {ini}")
+        base = b64decode(normal["original"], validate=True)
+        lower = _record(mask_path, "install")
+        if lower is not None:
+            if lower["after"] != normal["before"]:
+                raise ValueError(f"Different OilSkin installation already recorded. Undo it first: {ini}")
+            owned = {lower["mask"]: lower["mask_hash"], **lower.get("extra", {})}
+        else:
+            if MASK_MARK not in _decode(base)[2] and base_patched != base:
+                # Gloss and detail were installed together: the detail undo removes all of it.
+                base_patched = base
+            owned = dict(normal["files"])
+        if relative in owned and owned[relative] != digest:
+            raise ValueError(f"Another DDS exists at {dds}. Choose a different mask filename or undo the prior install.")
+        # Undo must still land exactly: detail undo gives base_patched, then gloss undo the original.
+        from oilskin_unpatch import strip_hooks
+        if strip_hooks(final, base_patched, normal=True) != base_patched:
+            raise ValueError(f"Could not separate the OilSkin lines from the skin-detail layer; preserving the INI: {ini}")
+        new_file = relative not in owned
+        if new_file:
+            _verify_mask(dds, digest)
+            _refs(dds, digest)
+            _publish(ini, {dds: payload})
+        try:
+            _write(ini, final, replace=True, expected=current)
+        except BaseException:
+            if new_file:
+                _forget_claim(ini, dds, digest)
+            raise
+        updated = dict(normal, after=_digest(final))
+        if "rebind_hash" in normal:
+            updated["rebind_hash"] = _normal_rebind_hash(final)
+        if lower is not None:
+            updated.update(original=b64encode(base_patched).decode("ascii"), before=_digest(base_patched))
+            extra = dict(lower.get("extra", {}), **({relative: digest} if new_file else {}))
+            _write(mask_path, _encode(dict(lower, after=_digest(base_patched), **({"extra": extra} if extra else {}))),
+                   replace=True)
+        elif new_file:
+            updated["files"] = dict(normal["files"], **{relative: digest})
+        _write(normal_path, _encode(updated), replace=True)
+    return f"Installed {dds.name} for more draws in {ini}; the skin-detail layer was kept."
 
 
 def add_character_slot(ini, name_picture, char_id):
