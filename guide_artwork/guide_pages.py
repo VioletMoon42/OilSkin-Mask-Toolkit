@@ -16,6 +16,7 @@ def draw_pages(lang):
     normal_toggle(lang)
     character_slot(lang)
     update(lang)
+    multi_texture(lang)
 
 
 def start(lang):
@@ -31,7 +32,7 @@ def start(lang):
            T("받은 툴킷은 폴더째 두세요. 실행 파일 두 개와 Source 폴더가 같은 곳에 있어야 합니다.",
              "Keep the toolkit as one folder. The two launchers and the Source folder must stay side by side.",
              "下载的工具请整个文件夹一起保存。两个启动文件和 Source 文件夹必须放在同一位置。"))
-    p.code([("OilSkin_Mask_Toolkit_3.2",False),("    Apply_OilSkin_Mod.py",True),("    Make_OilSkin_Mask.py",False),
+    p.code([("OilSkin_Mask_Toolkit_3.3",False),("    Apply_OilSkin_Mod.py",True),("    Make_OilSkin_Mask.py",False),
             ("    Source",False),("    requirements.txt",False),("    RQMT.md",False)])
     p.step(3,T("Apply_OilSkin_Mod.py 열기","Open Apply_OilSkin_Mod.py","打开 Apply_OilSkin_Mod.py"),
            T("더블클릭하세요. 어떤 프로그램으로 열지 물으면 Python을 고르세요.",
@@ -127,16 +128,16 @@ def hand(lang):
 
 def parts(lang):
     p=Page(lang,4,T("광택을 줄 텍스처 고르기","Choose the texture that should shine","选择要加光泽的贴图"),
-           T("Apply_OilSkin_Mod.py를 열고 ‘INI 열기…’로 캐릭터 INI를 여세요. 툴킷이 이 모드의 텍스처를 읽어 버튼으로 보여 줍니다.",
-             "Open Apply_OilSkin_Mod.py and click Open INI… to open your character INI. The toolkit reads the mod and shows its textures as buttons.",
-             "运行 Apply_OilSkin_Mod.py，点“打开 INI…”打开角色 INI。工具会读取模组，把其中的贴图显示为按钮。"))
-    p.photo(marked_screen("parts",lang),T("연습용 Practice.ini에서 Body_Diffuse.dds를 누른 화면입니다. 이 텍스처로 그리는 부위 4개가 모두 체크됐습니다.",
-             "Practice.ini after clicking Body_Diffuse.dds. All four parts drawn with that texture are checked.",
-             "图中打开了练习用的 Practice.ini，并点了 Body_Diffuse.dds。使用这张贴图的 4 个部位已全部勾选。"),maxh=620)
-    p.step(1,T("몸 텍스처 버튼 누르기","Click the body texture","点身体贴图的按钮"),
-           T("피부가 들어 있는 몸 텍스처를 누르세요. 그 텍스처로 그리는 부위가 모두 체크됩니다. 어디가 피부인지는 다음 단계의 마스크가 정하니 옷이 함께 체크돼도 괜찮습니다.",
-             "Click the body texture that contains the skin. Every part drawn with it is checked. The mask in the next step decides where the skin is, so clothing in the same texture can stay checked.",
-             "点包含皮肤的身体贴图。使用它的部位会全部勾选。哪里是皮肤由下一步的遮罩决定，所以同一张贴图上的衣物一起勾选也没关系。"))
+           T("Apply_OilSkin_Mod.py를 열고 ‘INI 열기…’로 캐릭터 INI를 여세요. 툴킷이 이 모드의 텍스처를 읽어 체크 버튼으로 보여 주고, 피부로 보이는 텍스처는 미리 체크해 둡니다.",
+             "Open Apply_OilSkin_Mod.py and click Open INI… to open your character INI. The toolkit reads the mod, shows its textures as check buttons, and checks the ones that look like skin.",
+             "运行 Apply_OilSkin_Mod.py，点“打开 INI…”打开角色 INI。工具会读取模组，把其中的贴图显示为勾选按钮，并预先勾选看起来是皮肤的贴图。"))
+    p.photo(marked_screen("parts",lang),T("연습용 Practice.ini를 연 화면입니다. Body_Diffuse.dds가 피부 후보로 체크되어 이 텍스처로 그리는 부위 4개가 모두 체크됐습니다.",
+             "Practice.ini as it opens. Body_Diffuse.dds is a skin candidate, so all four parts drawn with it are checked.",
+             "图中打开了练习用的 Practice.ini。Body_Diffuse.dds 是皮肤候选，使用它的 4 个部位已全部勾选。"),maxh=620)
+    p.step(1,T("피부 후보 확인","Check the skin candidates","确认皮肤候选"),
+           T("‘피부 후보’로 체크된 텍스처가 맞는지 보세요. 텍스처 버튼을 누르면 체크가 켜지거나 꺼지고, 그 텍스처로 그리는 부위가 함께 바뀝니다. 어디가 피부인지는 다음 단계의 마스크가 정하니 옷이 함께 체크돼도 괜찮습니다. 피부가 다른 텍스처에도 있으면 13쪽을 보세요.",
+             "See that the textures checked as skin candidate are right. Click a texture to check or uncheck it with every part drawn with it. The mask in the next step decides where the skin is, so clothing in the same texture can stay checked. If skin is in another texture too, see page 13.",
+             "确认标为“皮肤候选”的贴图是否正确。点击贴图按钮可勾选或取消，使用它的部位会一起变化。哪里是皮肤由下一步的遮罩决定，所以同一张贴图上的衣物一起勾选也没关系。如果皮肤还在其他贴图上，请看第 13 页。"))
     p.step(2,T("목록에서 확인","Check the list","在列表中确认"),
            T("‘목록에서 직접 고르기’를 켜면 체크된 부위가 보입니다. 줄을 눌러 빼거나 더할 수 있습니다. 텍스처 버튼이 나오지 않는 모드에서는 여기서 직접 체크하세요.",
              "Turn on Choose in the list to see the checked parts. Click a row to remove or add it. If a mod shows no texture buttons, check the parts here yourself.",
@@ -356,9 +357,9 @@ def update(lang):
              "把新文件夹放进 ZZMI/Mods，旧文件夹请删除、移出 Mods，或在名称前加上 DISABLED。两者名称不同，不会覆盖；两份同时启用会冲突。已选的高光、强度和快捷栏都会保留。"))
     p.code([("ZZMI/Mods",False),("    DISABLED KatMatcapFX_v12 + ZZZOilSkin",False),("    KatMatcapFX_v12 + ZZZOilSkin 3.2",True)])
     p.step(2,T("툴킷 새로 받기","Get the new toolkit","换用新版工具"),
-           T("예전 툴킷 폴더는 지우고 OilSkin_Mask_Toolkit_3.2를 쓰세요. 창 제목에 v3.2.0이 보이면 됩니다.",
-             "Delete the old toolkit folder and use OilSkin_Mask_Toolkit_3.2. The window title shows v3.2.0.",
-             "删除旧版工具文件夹，改用 OilSkin_Mask_Toolkit_3.2。窗口标题显示 v3.2.0 即可。"))
+           T("예전 툴킷 폴더는 지우고 최신 툴킷(OilSkin_Mask_Toolkit_3.3)을 쓰세요. 창 제목에 v3.3.0이 보이면 됩니다.",
+             "Delete the old toolkit folder and use the latest toolkit (OilSkin_Mask_Toolkit_3.3). The window title shows v3.3.0.",
+             "删除旧版工具文件夹，改用最新工具（OilSkin_Mask_Toolkit_3.3）。窗口标题显示 v3.3.0 即可。"))
     p.step(3,T("기존 모드에 ‘캐릭터 슬롯 추가’","Add character slot to your mods","给已有模组点“添加角色栏位”"),
            T("툴킷에서 폴더나 INI를 지정하고, 패널에 보일 이름을 적은 뒤 ‘캐릭터 슬롯 추가’를 누르면 끝입니다. 광택 연결은 그대로입니다.",
              "In the toolkit, open the mod folder or INI, type the name for the panel and click Add character slot. That is all; the shine stays as it is.",
@@ -372,3 +373,31 @@ def update(lang):
              "Mods without a slot keep working with the shared look. Add a slot only to the mods you want to tune per character.",
              "没有加栏位的模组仍按公共光泽正常工作。只给想单独调整的模组加栏位即可。"))
     p.finish("12_Update")
+
+
+def multi_texture(lang):
+    p=Page(lang,13,T("피부가 여러 텍스처에 나뉜 모드 (3.3)","Skin split across textures (3.3)","皮肤分在多张贴图上的模组（3.3）"),
+           T("상체와 다리처럼 피부가 여러 텍스처에 있으면 텍스처를 모두 체크하세요. 텍스처마다 마스크를 만들어 한 번에 적용하고, 한 번에 복구합니다.",
+             "If the skin is in several textures, such as the upper body and the legs, check them all. Each texture gets its own mask; they are applied and restored together.",
+             "如果皮肤分在多张贴图上（例如上身和腿），请全部勾选。每张贴图各做一张遮罩，一次应用，一次还原。"))
+    p.step(1,T("텍스처를 모두 체크","Check every skin texture","勾选所有皮肤贴图"),
+           T("피부가 있는 텍스처 버튼을 모두 누르세요. 체크한 텍스처가 두 개 이상이면 2번 탭은 ‘직접 편집’과 ‘광택만’으로 정해집니다.",
+             "Click every texture that holds skin. With two or more textures checked, tab 2 uses Edit a mask and Shine only.",
+             "点击所有含皮肤的贴图按钮。勾选两张以上时，第 2 页固定为“手动编辑”和“仅光泽”。"))
+    p.photo(marked_screen("multi_start",lang),T("연습용 INI에 다리 텍스처(Legs_Diffuse.dds)를 더한 화면입니다. 두 텍스처를 체크했습니다.",
+             "The practice INI with a leg texture (Legs_Diffuse.dds) added. Both textures are checked.",
+             "在练习 INI 中加入腿部贴图（Legs_Diffuse.dds）后的界面。两张贴图都已勾选。"),maxh=560)
+    p.step(2,T("탭마다 마스크 고치기","Correct each tab","逐个标签修改遮罩"),
+           T("‘마스크 편집기 열기…’를 누르면 위쪽에 텍스처마다 탭이 생기고, 피부 후보가 미리 칠해져 있습니다. 탭을 바꿔 가며 고친 뒤 ‘마스크 N개 사용’을 누르세요. 비어 있는 탭이 있으면 그 탭을 보여 줍니다.",
+             "Open mask editor… shows a tab for each texture at the top, with the skin suggestion painted in. Switch tabs to correct each, then click Use N masks. An empty tab is shown to you first.",
+             "点“打开遮罩编辑器…”后，上方每张贴图各有一个标签，皮肤候选已预先涂好。切换标签逐一修改，然后点“使用 N 个遮罩”。如果有空白标签，会先显示那个标签。"))
+    p.photo(marked_screen("multi_editor",lang),maxh=600)
+    p.step(3,T("한 번에 적용","Apply them together","一次应用"),
+           T("미리보기에 마스크가 나란히 보입니다. ‘DDS + INI 적용’을 누르면 두 번째 마스크는 OilSkin_Body_Mask_2.dds로 저장되고, ‘이 INI 복구…’ 한 번에 모두 되돌아갑니다.",
+             "The preview shows the masks side by side. Apply DDS + INI saves the second mask as OilSkin_Body_Mask_2.dds, and one Restore this INI… undoes them all.",
+             "预览中遮罩并排显示。点“应用 DDS + INI”后，第二张遮罩保存为 OilSkin_Body_Mask_2.dds，一次“还原此 INI…”即可全部撤销。"))
+    p.photo(marked_screen("multi_review",lang),maxh=520)
+    p.note(T("그림이 같은 텍스처는 저절로 마스크 하나로 묶고, 배치가 대부분 같으면 ‘같은 아틀라스 배치면 마스크 하나로’가 켜집니다. 마스크가 하나면 잔결 노말도 함께 넣을 수 있습니다. 텍스처 하나만 먼저 적용하면 남은 피부 텍스처를 체크해 두고 이어서 하라고 알려 줍니다.",
+             "Textures with the same picture share one mask by themselves, and a mostly shared layout turns on One mask for all. With one mask you can add skin detail too. If you apply one texture first, the toolkit checks the remaining skin textures and tells you to continue.",
+             "图案相同的贴图会自动共用一张遮罩，布局基本相同时会开启“全部共用一个遮罩”。只用一张遮罩时也可以同时加细纹法线。先只应用一张贴图时，工具会勾选剩下的皮肤贴图并提示继续。"))
+    p.finish("13_MultiTexture")

@@ -24,7 +24,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("toolkit", type=Path)
     parser.add_argument("--languages", nargs="+", default=["ko", "en", "zh"], choices=sorted(FOLDER))
-    parser.add_argument("--output", type=Path, default=HERE / "captures32")
+    parser.add_argument("--output", type=Path, default=HERE / "captures33")
     args = parser.parse_args()
     sys.dont_write_bytecode = True
     sys.path.insert(0, str((args.toolkit / "Source").resolve()))
@@ -43,7 +43,9 @@ def main():
                 target.mkdir(parents=True, exist_ok=True)
                 regions = {}
                 installer(work / "Mods" / "Practice", target, regions)
-                editor(work / "Mods" / "Practice", json.loads((work / "hand_outline.json").read_text(encoding="utf8")), target)
+                outline = json.loads((work / "hand_outline.json").read_text(encoding="utf8"))
+                editor(work / "Mods" / "Practice", outline, target)
+                multi_texture(work / "Mods" / "Practice", outline, target, regions)
                 (target / "regions.json").write_text(json.dumps(regions), encoding="utf8")
                 print(language, "->", target, sorted(p.name for p in target.glob("*.png")))
 
@@ -134,10 +136,11 @@ def installer(mod, target, regions):
         # Show a typical mods path in the pictures, not this PC's temporary folder and user name.
         app.folder_name.set(r"D:\XXMI\ZZMI\Mods\Practice")
         place(window, INSTALLER)
+        # 3.3: the body texture looks like skin, so it is checked when the INI opens.
         grab(window, target / "parts_start.png")
         first = app.group_buttons.winfo_children()[0]
+        assert app.group_vars[0].get(), "the practice body texture should start checked"
         regions["parts_start"] = marks(window, app.open_ini_button, first, app.next_button)
-        first.invoke()
         grab(window, target / "parts_chosen.png")
         app.show_list.set(True)
         app.update_list()
@@ -159,7 +162,8 @@ def installer(mod, target, regions):
         app.undo()
         character_slot(window, app, mod, regions)
 
-        app.group_buttons.winfo_children()[0].invoke()
+        if not app.group_vars[0].get():
+            app.group_buttons.winfo_children()[0].invoke()
         app.tabs.select(app.recipe)
         app.mode.set("file")
         app.source.set("Skin_Mask.dds")
@@ -211,6 +215,92 @@ def editor(mod, outline, target):
         app.update_navigation()
         grab(window, target / "hands_zoom.png")
         grab(window, target / "navigation.png", app.nav_bar)
+    window.destroy()
+
+
+MULTI_INI = """
+[TextureOverrideLegs]
+hash = 22222222
+handling = skip
+ib = ResourceBodyIB
+vb1 = ResourceBodyTexCoord
+Resource\\ZZMI\\Diffuse = ref ResourceLegsDiffuse
+run = CommandList\\ZZMI\\SetTextures
+; Legs
+drawindexed = 1266, 1110, 0
+
+[ResourceLegsDiffuse]
+filename = Legs_Diffuse.dds
+"""
+
+
+def multi_texture(mod, outline, target, regions):
+    """3.3: skin in two textures. The practice copy gets a mirrored second skin texture with a
+    part of its own; tab 1 with both checked, the editor with a tab for each, and the review."""
+    import tkinter as tk
+    from tkinter import messagebox, ttk
+    from PIL import Image, ImageOps
+    from create_oilskin_body_mask import dds_resources
+    import oilskin_install_ui as ui
+    import oilskin_mask_editor as module
+
+    with Image.open(mod / "Body_Diffuse.dds") as body:
+        legs = ImageOps.mirror(body.convert("RGB"))
+        width = body.width
+    legs.save(mod / "Legs_Diffuse.dds", pixel_format="DXT1")
+    ini = mod / "Practice.ini"
+    for old in mod.glob("Practice.ini.*.bak"):   # left by the earlier pictures; the review names the backup
+        old.unlink()
+    text = ini.read_text(encoding="utf8")
+    ini.write_text(text + MULTI_INI.replace("\n", "\r\n" if "\r\n" in text else "\n"), encoding="utf8")
+    xs, ys = [p[0] for p in outline], [p[1] for p in outline]
+    palm = (round(sum(xs) / len(xs)), round(sum(ys) / len(ys)))
+
+    window = tk.Tk()
+    with mock.patch.object(messagebox, "showerror", refuse), mock.patch.object(messagebox, "showwarning", refuse):
+        app = ui.InstallWindow(window, mod, ini)
+        app.folder_name.set(r"D:\XXMI\ZZMI\Mods\Practice")
+        place(window, INSTALLER)
+        names = [files[0].name for files, _ in app.groups]
+        button = app.group_buttons.winfo_children()[names.index("Legs_Diffuse.dds")]
+        if not app.group_vars[names.index("Legs_Diffuse.dds")].get():
+            button.invoke()
+        assert len(app.texture_jobs()) == 2, app.texture_jobs()
+        grab(window, target / "multi_start.png")
+        regions["multi_start"] = marks(window, app.group_buttons, app.next_button)
+
+        jobs = app.texture_jobs()
+        textures = [(app.groups[i][0][0].name, app.groups[i][0][0], None) for i, _ in jobs]
+        window.withdraw()   # the editor window alone on screen while it is photographed
+        top = tk.Toplevel(window)
+        # The same resolved folder as the toolkit uses, so the editor shows paths inside the mod.
+        editor = module.Editor(top, mod.resolve(), dds_resources(mod.resolve()), textures=textures)
+        place(top, EDITOR)
+        top.focus_force()
+        settle(top, 1.5)
+        for index, point in enumerate((palm, (width - 1 - palm[0], palm[1]))):
+            editor.tab.set(index)
+            editor.switch_tab()
+            settle(top, 0.8)
+            if not (editor.mask is not None and editor.mask.getbbox()):
+                editor.commit(module.Edit("connected", 255, [point], 15, "RGB"))
+        editor.tab.set(0)
+        editor.switch_tab()
+        settle(top, 0.6)
+        header = next(w for w in top.grid_slaves(row=0))
+        tabs = next(w for w in header.winfo_children() if isinstance(w, ttk.Frame))
+        grab(top, target / "multi_editor.png")
+        regions["multi_editor"] = marks(top, tabs, editor.save_button)
+        editor.export()
+        assert isinstance(editor.result, list) and len(editor.result) == 2
+        window.deiconify()
+        place(window, INSTALLER)
+        app.edited_many = {index: chosen for (index, _), chosen in zip(jobs, editor.result)}
+        app.tabs.select(app.recipe)
+        app.update_mode()
+        app.preview()
+        grab(window, target / "multi_review.png")
+        regions["multi_review"] = marks(window, app.thumb, app.apply_button)
     window.destroy()
 
 

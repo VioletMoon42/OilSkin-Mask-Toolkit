@@ -40,6 +40,6 @@ The flat skin in this example is gray, **RGB (128, 128, 128)**. ZZZ normals stor
 
 **If you also selected transparent parts**, the toolkit automatically unchecks any parts without an identifiable original normal and opens the preview for the rest. The comparison lists their IDs. If none of the selected parts qualifies, a dialog gives the reason and your checks stay. Choose a body or arm part, or switch the effect to **Shine only**. Save with **Apply DDS + INI**.
 
-**If the original normal cannot be identified**, check the selected body part and its INI binding. The toolkit needs to resolve a single original normal DDS for that draw. The mask and normal need matching UV layouts and aspect ratios. Supported linear DDS formats are RGBA8, BGRA8, BC3 (DXT5) and BC7.
+**If the original normal cannot be identified**, check the selected body part and its INI binding. The toolkit needs to resolve a single original normal DDS for that draw. The mask and normal need matching UV layouts and aspect ratios. Supported linear DDS formats are RGBA8, BGRA8, BC3 (DXT5) and BC7. From 3.3, a mod that picks its normal with `if … else` (a color key, say) gets a detail normal for each choice, and the toggle swaps whichever is in use. Mods without their own normal map (they use the game's) or with JPG normals cannot get skin detail.
 
 [Quick start](../README_EN.md) · [Toolkit reference](Details_EN.md)

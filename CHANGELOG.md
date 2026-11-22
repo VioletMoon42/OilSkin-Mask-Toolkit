@@ -3,7 +3,31 @@
 창 제목과 `Apply_OilSkin_Mod.py --version`에서 지금 쓰는 버전을 확인할 수 있습니다.
 The window title and `Apply_OilSkin_Mod.py --version` show the version in use.
 
-## 3.2.1 · 2026-11-22
+## 3.3.0 · 2026-11-23
+
+3.2.1은 따로 배포하지 않고 3.3.0에 들어 있습니다. · 3.2.1 was not released on its own; it is part of 3.3.0.
+
+### 한국어
+
+- **텍스처 여러 개를 한 번에 연결합니다.** 1번 탭의 텍스처 버튼이 체크 버튼이 되었습니다. 상체·하체처럼 피부가 여러 텍스처에 나뉜 모드는 텍스처를 모두 체크하면 텍스처마다 마스크를 만들어 한 번에 적용하고, ‘이 INI 복구…’ 한 번에 모두 되돌아갑니다.
+- **피부 후보를 미리 체크합니다.** 광택이 없는 INI를 열면 이름이 Body·Torso·Legs 같고 피부 제안으로 피부가 4분의 1 이상(부위 3개 이상)인 텍스처를 **피부 후보**로 표시하고 체크해 둡니다. 신발·가방·코르셋처럼 이름만 Body인 텍스처는 빠집니다. 이미 광택이 있는 텍스처에는 **광택 있음**이 붙습니다.
+- **마스크 편집기에 텍스처 탭이 생겼습니다.** 텍스처마다 피부 후보가 미리 칠해져 있고, 탭을 바꿔 가며 고친 뒤 **마스크 N개 사용**을 누릅니다. 미리보기는 마스크를 나란히 보여 줍니다.
+- **같은 그림의 텍스처는 마스크 하나로.** 이름만 다른 같은 그림은 저절로 한 마스크로 묶고, 배치가 대부분 같으면 **같은 아틀라스 배치면 마스크 하나로**를 켜 둡니다(끄면 따로 만듭니다). 마스크가 하나면 ‘광택 + 잔결 노말’도 그대로 쓸 수 있습니다.
+- **하나 끝내면 다음을 알려 줍니다.** 적용 뒤 아직 광택이 없는 피부 텍스처가 있으면 체크해 두고 이어서 하라고 안내합니다.
+- **색 바꾸기 키가 있는 모드에도 잔결 노말이 들어갑니다.** `if $Color == 0 … else …`처럼 키에 따라 노말맵이 바뀌면 갈래마다 잔결 노말을 만들고, 게임에서 지금 쓰는 쪽만 바꿉니다. 노말이 JPG면 그렇다고 알려 줍니다.
+- 일부 DDS 형식(BC1 sRGB)이 있는 모드를 열 때 창이 멈추던 문제를 막았습니다(3.3 개발 중 발견).
+
+### English
+
+- **Several textures at once.** The texture buttons on tab 1 are check buttons. For mods whose skin is split across textures (upper and lower body, say), check them all: each texture gets its own mask, they are applied together, and one Restore this INI… undoes them all.
+- **Skin candidates start checked.** On an INI without shine, textures named like Body, Torso or Legs that the skin suggestion finds at least a quarter skin (three or more parts) are marked **skin candidate** and checked. Textures that are only called Body (boots, bags, a corset) are left out. Textures with shine are marked **has shine**.
+- **Texture tabs in the mask editor**, each with the skin suggestion painted in. Correct each tab, then click **Use N masks**. The preview shows the masks side by side.
+- **One mask for the same picture.** Textures that are one picture under two names share a mask by themselves; a mostly shared layout turns on **One mask for all** (turn it off for a mask each). With one mask, Shine + skin detail works as before.
+- **After one, the next.** After an apply, skin textures still without shine are checked and you are told to continue.
+- **Skin detail for color keys.** When a key picks the normal map (`if $Color == 0 … else …`), each choice gets a detail normal and the toggle swaps whichever is in use. JPG normals are named as the reason.
+- Opening a mod with some DDS formats (BC1 sRGB) no longer stops the window (found during 3.3 work).
+
+## 3.2.1 · 2026-11-22 (3.3.0에 포함 · included in 3.3.0)
 
 ### 한국어
 

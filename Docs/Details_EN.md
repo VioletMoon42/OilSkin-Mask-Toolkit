@@ -15,7 +15,7 @@
 
 [9. Make a detail normal and a toggle from the mask](Guide/EN/09_SkinNormal.png) · [10. Apply, toggle and restore the normal](Guide/EN/10_NormalToggle.png)
 
-[11. A look for each character (3.2)](Guide/EN/11_CharacterSlot.png) · [12. Updating from 3.1 to 3.2](Guide/EN/12_Update.png)
+[11. A look for each character (3.2)](Guide/EN/11_CharacterSlot.png) · [12. Updating from 3.1 to 3.2](Guide/EN/12_Update.png) · [13. Skin split across textures (3.3)](Guide/EN/13_MultiTexture.png)
 
 **[Skin detail normal guide](Skin_Normal_EN.md)**
 
@@ -29,9 +29,9 @@ Press **F10** to reload the mod, then **Ctrl + Alt + O** to open the panel. If t
 
 ## Choose a mask and edit it
 
-Open **Apply_OilSkin_Mod.py** and switch to **English** in the upper-right corner if needed. Use **Open INI…** to select the character’s file. **Choose the texture to shine** at the top lists this mod’s textures as buttons. Click the body texture to check every part drawn with it. The mask editor then opens on that texture.
+Open **Apply_OilSkin_Mod.py** and switch to **English** in the upper-right corner if needed. Use **Open INI…** to select the character’s file. **Choose the texture to shine** at the top lists this mod’s textures as check buttons. Click a texture to check every part drawn with it; the mask editor then opens on that texture. From 3.3 you can check several textures. On an INI without shine, textures named like Body, Torso or Legs that the skin suggestion finds mostly skin start checked as **skin candidate**. With several textures, each gets its own mask, they are applied together, and the editor has a tab for each. Textures with the same picture share one mask by themselves; a mostly shared layout turns on **One mask for all**. Apply several textures with **Shine only**; add skin detail where one mask is used.
 
-To pick parts yourself, turn on **Choose in the list**. Use **Find parts** to search the draw list. Changing the search term keeps your checked parts. Group only parts that share one body texture. Apply parts of another texture in a second pass; that adds a mask for that texture (from 3.2.1). Parts that already have shine are marked **shine connected**. Check more parts and apply to add them with the same mask.
+To pick parts yourself, turn on **Choose in the list**. Use **Find parts** to search the draw list. Changing the search term keeps your checked parts. Parts of another texture can also be applied later; that adds a mask for that texture to the same INI. After an apply, the toolkit checks the skin textures still without shine and tells you to continue. Parts that already have shine are marked **shine connected**. Check more parts and apply to add them with the same mask.
 
 Under **Next · Choose mask**, pick the method that matches your source.
 

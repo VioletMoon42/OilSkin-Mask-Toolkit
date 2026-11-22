@@ -1,4 +1,4 @@
-# OilSkin Mask Toolkit 3.2
+# OilSkin Mask Toolkit 3.3
 
 젠레스 존 제로(ZZMI) 캐릭터 모드에 **OilSkin 광택**을 연결하는 도구입니다. 흑백 마스크로 광택이 생길 곳을 정하고(흰색 = 광택, 검정 = 그대로), 캐릭터 INI에 자동으로 연결합니다. 피부 잔결 노말도 만들 수 있습니다.
 
@@ -11,7 +11,7 @@ A Python tool that links the **OilSkin gloss** effect to ZZZ (ZZMI) character mo
 ## 설치 방법
 
 1. **Python 준비** — Windows용 Python 3.12 이상을 [python.org/downloads](https://www.python.org/downloads/)에서 설치합니다. 설치 화면에서 **Add python.exe to PATH**를 켜고 **tcl/tk**는 끄지 마세요. 자세한 안내: [RQMT.md](RQMT.md)
-2. **툴킷 받기** — [Releases](../../releases)에서 `OilSkin_Mask_Toolkit_3.2.0.zip`을 받아 원하는 곳에 압축을 풉니다. (초록색 **Code → Download ZIP**으로 받아도 툴킷은 똑같이 실행됩니다.)
+2. **툴킷 받기** — [Releases](../../releases)에서 `OilSkin_Mask_Toolkit_3.3.0.zip`을 받아 원하는 곳에 압축을 풉니다. (초록색 **Code → Download ZIP**으로 받아도 툴킷은 똑같이 실행됩니다.)
 3. **실행** — 압축을 푼 폴더의 `Apply_OilSkin_Mod.py`를 더블클릭합니다. 처음 열 때 Pillow·numpy가 없으면 설치할지 묻습니다. 직접 설치하려면 그 폴더에서:
    ```
    python -m pip install -r requirements.txt
