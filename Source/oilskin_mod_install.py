@@ -103,6 +103,12 @@ class Plan:
     slot_id: int | None = None  # character number of the panel's character slot
     extra: dict = field(default_factory=dict)  # new name picture: {filename: DDS bytes}
     base_patched: bytes | None = None  # with a skin-detail layer on top: the INI before it, with the new parts
+    more: dict = field(default_factory=dict)  # masks of other textures in the same patch: {DDS path: bytes}
+    parts: tuple = ()  # ((draw ids, DDS path), ...) in the order they were planned; empty = one mask
+
+    def masks(self):
+        """Every mask this patch connects, the first one first."""
+        return {self.dds: self.payload, **self.more}
 
     @property
     def diff(self):
@@ -123,8 +129,13 @@ class Plan:
     def apply(self, *, normal_intensity=None):
         current = self.ini.read_bytes()
         if current == self.original and self.effect != "normal":
-            draws = selected_draws(self.root, self.ini, self.draw_ids)
-            checked = plan_ini(self.ini, current, draws, self.dds, mod_root=self.root, slot=self.slot_id)
+            checked = current
+            for number, (ids, dds) in enumerate(self.parts or ((self.draw_ids, self.dds),)):
+                draws = selected_draws(self.root, self.ini, ids)
+                if number:
+                    draws = _draws_in(self.ini, current, checked, draws)
+                checked = plan_ini(self.ini, checked, draws, dds, mod_root=self.root,
+                                   slot=self.slot_id if number == 0 else None)
             if checked != (self.mask_patch if self.mask_patch is not None else self.patched):
                 raise ValueError("The mod changed since preview. Review the patch again.")
         if self.effect != "mask":
@@ -143,9 +154,10 @@ class Plan:
                 files.update(self.extra)
             return commit_normal(self.ini, self.original, self.patched, files, self.source_hashes, mod_root=self.root)
         if self.base_patched is not None:
-            return commit_under_normal(self.ini, self.original, self.patched, self.base_patched, self.dds, self.payload)
+            return commit_under_normal(self.ini, self.original, self.patched, self.base_patched, self.dds, self.payload,
+                                       more=self.more)
         return commit_pair(self.ini, self.original, self.patched, self.dds, self.payload, sources=self.source_hashes,
-                           extra=self.extra)
+                           extra=self.extra, more=self.more)
 
 
 def _draws_in(ini, current, base, draws):
@@ -175,29 +187,41 @@ def _same_bytes(path, data):
     return path.is_file() and not path.is_symlink() and path.read_bytes() == data
 
 
-def _mask_for_this_texture(ini, dds, mask_bytes, known):
+def _mask_for_this_texture(ini, dds, mask_bytes, known, pending=None):
     """The DDS name for this mask. When the INI already has a toolkit mask under that name with
     other contents, this is a mask for another texture of the INI (a separate lower body, say):
-    reuse a block mask with the same bytes, or take the next free name (OilSkin_Body_Mask_2.dds)."""
+    reuse a block mask with the same bytes, or take the next free name (OilSkin_Body_Mask_2.dds).
+    pending holds the masks that earlier textures of the same patch will write: {path: bytes}."""
+    pending = pending or {}
+
     def key(path):
         return path.relative_to(ini.parent).as_posix().casefold()
-    if key(dds) not in known or _same_bytes(dds, mask_bytes) or not dds.exists():
+
+    def same(path):
+        return pending[path] == mask_bytes if path in pending else _same_bytes(path, mask_bytes)
+
+    def taken(path):
+        return path in pending or path.exists() or path.is_symlink()
+    if key(dds) not in known or same(dds) or not taken(dds):
         return dds
     for name in known.values():
         path = ini.parent / name.replace("\\", "/")
-        if _same_bytes(path, mask_bytes):
+        if same(path):
             return path
     for number in count(2):
         candidate = dds.with_name(f"{dds.stem}_{number}{dds.suffix}")
-        if key(candidate) not in known and not candidate.exists() and not candidate.is_symlink():
+        if key(candidate) not in known and not taken(candidate):
             return candidate
 
 
 def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.dds", effect="mask",
               normal_key=DEFAULT_NORMAL_KEY, normal_intensity=20, mask_source=None,
-              character_slot=True, panel_name=None):
+              character_slot=True, panel_name=None, after=None):
     """character_slot: let the OilSkin panel save a look for this character (shared FX with
-    character slots). panel_name is the name it shows, by default the mod folder name."""
+    character slots). panel_name is the name it shows, by default the mod folder name.
+
+    after: the plan for another texture of the same INI (a separate lower body, say). The result
+    is one plan that connects both, each with its own mask, applied and undone together."""
     root = Path(root).resolve(strict=True)
     ini = active_ini(root, ini)
     if effect not in ("mask", "normal", "both"):
@@ -212,9 +236,16 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
     source = (root / mask_source).resolve(strict=True) if mask_source is not None else None
     source_hash = hashlib.sha256(mask_bytes).hexdigest() if source is not None else None
     original = ini.read_bytes()
+    if after is not None and (effect != "mask" or after.effect != "mask" or after.ini != ini
+                              or after.original != original):
+        raise ValueError("Only shine masks for the same INI can be connected together. Review the preview again.")
+    start = original if after is None else after.patched
     draws = selected_draws(root, ini, draw_ids)
     ids = tuple(d.id for d in draws)
-    patched = original
+    if after is not None and set(ids) & set(after.draw_ids):
+        raise ValueError("Each part can take one mask. Review the selected parts again.")
+    here = draws if after is None else _draws_in(ini, original, start, draws)
+    patched = start
     slot_id = None
     extra = {}
     base = base_patched = None
@@ -225,22 +256,23 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
         mask_bytes = exported
         # A gloss connected before the slots existed gets its slot from add_character_slot,
         # so that adding parts keeps matching its installation record.
-        fresh = MARK not in _decode(original)[2]
-        known = {} if fresh else {m.replace("\\", "/").casefold(): m for m in block_masks(original)}
-        dds = _mask_for_this_texture(ini, dds, mask_bytes, known)
+        fresh = MARK not in _decode(start)[2]
+        known = {} if fresh else {m.replace("\\", "/").casefold(): m for m in block_masks(start)}
+        dds = _mask_for_this_texture(ini, dds, mask_bytes, known, None if after is None else after.masks())
         new_mask = not fresh and dds.relative_to(ini.parent).as_posix().casefold() not in known
         if effect == "both" and new_mask:
             raise ValueError("Shine + skin detail cannot add a mask for another texture. "
                              "Apply Shine only first, then add skin detail.")
         slot_id = character_id(root, ini) if character_slot and fresh else None
-        patched = plan_ini(ini, original, draws, dds, mod_root=root, slot=slot_id)
-        base = None if fresh else normal_base(ini)
+        patched = plan_ini(ini, start, here, dds, mod_root=root, slot=slot_id)
+        base = None if MARK not in _decode(original)[2] else normal_base(ini)
         if base is not None:
             if effect != "mask":
                 raise ValueError("Undo the newer normal-detail installation before editing this mask: " + str(ini))
             # A skin-detail layer is on top: the same parts go into the INI from before it as well.
-            base_patched = (plan_ini(ini, base, _draws_in(ini, original, base, draws), dds, mod_root=root)
-                            if MARK in _decode(base)[2] else base)
+            lower = base if after is None else after.base_patched
+            base_patched = (plan_ini(ini, lower, _draws_in(ini, original, lower, draws), dds, mod_root=root)
+                            if MARK in _decode(lower)[2] else lower)
         info = slot_info(patched)
         if info and not slot_info(original):
             extra[info[2]] = name_picture(panel_name or default_name(root, ini))
@@ -249,7 +281,7 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
                                     "Choose the normal toggle only to keep the existing gloss.")
         if dds.is_symlink():
             raise ValueError("Choose a DDS filename without a symbolic link.")
-        if dds.exists():
+        if dds.exists() and (after is None or dds not in after.masks()):
             with dds.open("rb") as stream:
                 if hashlib.file_digest(stream, "sha256").digest() != hashlib.sha256(mask_bytes).digest():
                     raise ValueError(f"Another DDS exists at {dds}. Choose a different mask filename or undo the prior install.")
@@ -259,7 +291,14 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
             raise ValueError(f"Another file uses the name picture filename. Preserving it: {path}")
     plan = Plan(root, ini, dds, ids, original, patched, mask_bytes, effect, normal_key, normal_intensity,
                 slot_id=slot_id, extra=extra,
-                base_patched=base_patched if effect == "mask" and not fresh and base is not None else None)
+                base_patched=base_patched if effect == "mask" and base is not None else None)
+    if after is not None:
+        more = dict(after.more)
+        if dds not in after.masks():
+            more[dds] = mask_bytes
+        plan = replace(after, draw_ids=after.draw_ids + ids, patched=patched, base_patched=plan.base_patched,
+                       extra={**after.extra, **extra}, more=more, source_hashes=dict(after.source_hashes),
+                       parts=(after.parts or ((after.draw_ids, after.dds),)) + ((ids, dds),))
     if source is not None:
         plan.source_hashes[source] = source_hash
     if effect != "mask":

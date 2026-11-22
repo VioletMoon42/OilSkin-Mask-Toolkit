@@ -472,6 +472,39 @@ class CommandLists(ToolkitCase):
         self.assertEqual(ini.read_bytes(), original)
         self.assertEqual(self.leftovers(mod), [])
 
+    def test_a_color_key_that_picks_the_normal_gets_a_detail_for_each(self):
+        """A color swap (if $color == 0 ... else ...) binds one of two normals. Each gets its own detail
+        normal and the toggle replaces whichever is bound; undo restores the INI exactly."""
+        swap = ("if $color == 0\n    Resource\\ZZMI\\NormalMap = ref ResourceBodyNormalMap\n"
+                "else\n    Resource\\ZZMI\\NormalMap = ref ResourceBodyNormalMapSilver\nendif\n")
+        direct = INI.format(constants="[Constants]\nglobal $swap = 0\nglobal persist $color = 0\n\n", tail="\n").replace(
+            "ps-t0 = ResourceBodyDiffuse\nps-t1 = ResourceBodyNormalMap\n",
+            "Resource\\ZZMI\\Diffuse = ref ResourceBodyDiffuse\n" + swap + "run = CommandList\\ZZMI\\SetTextures\n")
+        called = CALLED.replace("Resource\\ZZMI\\NormalMap = ref ResourceBodyNormalMap\n", swap)
+        for name, text in (("direct", direct), ("called", called)):
+            with self.subTest(name):
+                mod = self.tmp / name
+                ini = make_called_mod(mod) if name == "called" else make_mod(mod)
+                text += "\n[ResourceBodyNormalMapSilver]\nfilename = Silver\\BodyNormalMap.dds\n"
+                self.assertIn("NormalMapSilver", text.split("[ResourceBodyAIB]")[0])
+                ini.write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+                (mod / "Silver").mkdir()
+                silver = np.full((64, 64, 4), (100, 140, 250, 255), np.uint8)
+                Image.fromarray(silver, "RGBA").save(mod / "Silver" / "BodyNormalMap.dds")
+                original = ini.read_bytes()
+                code, out = cli(mod, "--ini", "Body.ini", "--list")
+                body = ",".join(line.split()[0] for line in out.splitlines() if line.split() and line.split()[0].isdigit()
+                                and any(x in line for x in ("Body", "Arms", "Legs", "Shoes")))
+                self.install(mod, "--effect", "both", draws=body)
+                patched = ini.read_bytes()
+                self.assertIn(b"if @ps-t1 == @ResourceBodyNormalMap\r\n", patched)
+                self.assertIn(b"if @ps-t1 == @ResourceBodyNormalMapSilver\r\n", patched)
+                self.assertEqual(len(list(mod.glob("OilSkin_DetailNormal_*.dds"))), 2)
+                code, out = cli(mod, "--ini", "Body.ini", "--undo")
+                self.assertEqual(code, 0, out)
+                self.assertEqual(ini.read_bytes(), original)
+                self.assertEqual(self.leftovers(mod), [])
+
     def test_part_without_any_normal_is_still_refused(self):
         mod = self.tmp / "mod"
         ini = make_called_mod(mod)
@@ -767,6 +800,96 @@ class TwoMasks(ToolkitCase):
         self.assertNotEqual(code, 0, out)
         self.assertIn("Shine only", out)
         self.assertEqual(ini.read_bytes(), before)
+
+    def test_one_patch_connects_two_textures(self):
+        """3.3: an upper and a lower body chosen together give the same INI as adding them one at a
+        time, and one undo removes both masks."""
+        from PIL import Image, ImageDraw
+        from oilskin_ini_patch import block_masks, hooked_masks
+        from oilskin_mask_dds import selection_payload
+        from oilskin_mod_install import make_plan
+
+        def mask(box):
+            image = Image.new("L", (64, 64))
+            ImageDraw.Draw(image).rectangle(box, fill=255)
+            return selection_payload(image, "mask")
+        upper, lower = mask((0, 0, 31, 31)), mask((32, 0, 63, 31))
+        before = {
+            "fresh": [],
+            "gloss": [("--draws", "3", "--grid", "2x2", "--cells", "3", "--diffuse", "BodyDiffuse.dds", "--apply")],
+            "detail": [("--draws", "3", "--grid", "2x2", "--cells", "3", "--diffuse", "BodyDiffuse.dds", "--apply"),
+                       ("--draws", "3", "--effect", "normal", "--apply")],
+        }
+        for name, steps in before.items():
+            with self.subTest(name):
+                mods = [self.tmp / f"{name}_{n}" for n in (1, 2)]
+                for mod in mods:
+                    ini = make_mod(mod)
+                    for step in steps:
+                        code, out = cli(mod, "--ini", "Body.ini", *step)
+                        self.assertEqual(code, 0, out)
+                original = ini.read_bytes()
+                one_by_one = mods[0] / "Body.ini"
+                for ids, payload in (([1], upper), ([2], lower)):
+                    make_plan(mods[0], one_by_one, ids, payload).apply()
+                ini = mods[1] / "Body.ini"
+                plan = make_plan(mods[1], ini, [1], upper)
+                plan = make_plan(mods[1], ini, [2], lower, after=plan)
+                self.assertEqual(ini.read_bytes(), original)
+                self.assertEqual(len(plan.masks()), 2)
+                plan.apply()
+                data = ini.read_bytes()
+                # Only the character number differs: it comes from the folder name.
+                number = re.compile(rb"char_id = \d+")
+                self.assertEqual(number.sub(b"", data), number.sub(b"", one_by_one.read_bytes()))
+                masks = block_masks(data)
+                self.assertEqual(len(masks), 3 if name != "fresh" else 2)
+                self.assertEqual(len(set(hooked_masks(data).values())), len(masks))
+                for mask_name in masks:
+                    self.assertEqual((mods[1] / mask_name).read_bytes(), (mods[0] / mask_name).read_bytes())
+                for _ in range(len(steps) + 1):
+                    code, out = cli(mods[1], "--ini", "Body.ini", "--undo")
+                    self.assertEqual(code, 0, out)
+                    if b"OilSkin" not in ini.read_bytes():
+                        break
+                self.assertEqual(ini.read_bytes(), original if not steps else make_mod(self.tmp / f"{name}_o").read_bytes())
+                self.assertEqual(self.leftovers(mods[1]), [])
+
+    def test_two_textures_with_the_same_mask_share_one_file(self):
+        from PIL import Image
+        from oilskin_ini_patch import block_masks
+        from oilskin_mask_dds import selection_payload
+        from oilskin_mod_install import make_plan
+        mod = self.tmp / "mod"
+        ini = make_mod(mod)
+        original = ini.read_bytes()
+        payload = selection_payload(Image.new("L", (64, 64), 255), "mask")
+        plan = make_plan(mod, ini, [2], payload, after=make_plan(mod, ini, [1], payload))
+        self.assertEqual(len(plan.masks()), 1)
+        plan.apply()
+        self.assertEqual(block_masks(ini.read_bytes()), ["OilSkin_Body_Mask.dds"])
+        code, out = cli(mod, "--ini", "Body.ini", "--undo")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(ini.read_bytes(), original)
+        self.assertEqual(self.leftovers(mod), [])
+
+    def test_a_changed_ini_stops_the_combined_patch(self):
+        from PIL import Image
+        from oilskin_mask_dds import selection_payload
+        from oilskin_mod_install import make_plan
+        mod = self.tmp / "mod"
+        ini = make_mod(mod)
+        first = selection_payload(Image.new("L", (64, 64), 255), "mask")
+        second = selection_payload(Image.new("L", (64, 64), 128), "mask")
+        plan = make_plan(mod, ini, [2], second, after=make_plan(mod, ini, [1], first))
+        changed = ini.read_bytes() + b"\r\n; edited\r\n"
+        ini.write_bytes(changed)
+        with self.assertRaises(ValueError):
+            plan.apply()
+        self.assertEqual(ini.read_bytes(), changed)
+        self.assertEqual(self.leftovers(mod), [])
+        with self.assertRaises(ValueError):
+            make_plan(mod, ini, [1], second, after=make_plan(mod, ini, [1], first))
 
     def test_a_single_mask_block_is_unchanged_from_3_1(self):
         from oilskin_ini_patch import _definitions

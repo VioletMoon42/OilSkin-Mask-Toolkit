@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
-__version__ = "3.2.1"  # Shown in window titles, --version and error reports.
+__version__ = "3.3.0"  # Shown in window titles, --version and error reports.
 
 
 def _preference_path():
@@ -457,6 +457,41 @@ ENGLISH = {
         "An unexpected error occurred. Your files may be unchanged; reopen the INI to check.\n\n{error}",
     "예상하지 못한 오류가 발생했습니다. 파일은 바뀌지 않았을 수 있으니 INI를 다시 열어 확인하세요.\n\n{error}\n\n오류 기록 파일\n{path}\n\n제작자에게 문의할 때 이 파일을 함께 보내 주세요.":
         "An unexpected error occurred. Your files may be unchanged; reopen the INI to check.\n\n{error}\n\nError report file\n{path}\n\nPlease attach this file when you contact the author.",
+    # 3.3: several textures, one mask each
+    '마스크 {count}개 사용':
+        'Use {count} masks',
+    '{name}의 피부 영역을 선택하세요.':
+        'Select the skin area of {name}.',
+    '같은 아틀라스 배치면 마스크 하나로 (모든 텍스처에 같은 마스크)':
+        'One mask for all (only if the textures share one atlas layout)',
+    '피부로 보이는 텍스처 {count}개를 미리 체크했습니다. 아니면 체크를 해제하세요.':
+        'Checked {count} textures that look like skin. Uncheck any that are not.',
+    '광택 있음':
+        'has shine',
+    '피부 후보':
+        'skin candidate',
+    '텍스처를 여러 개 고를 수 있습니다. 텍스처마다 마스크를 따로 만듭니다':
+        'You can check several textures. Each texture gets its own mask',
+    '텍스처 {count}개를 골랐습니다. 텍스처마다 마스크를 만들어 한 번에 적용합니다. 같은 아틀라스 배치면 ‘마스크 하나로’를 체크하세요.':
+        '{count} textures checked. Each gets its own mask, and they are applied together. If they share one atlas layout, check ‘One mask for all’.',
+    '텍스처 {count}개의 마스크가 준비되었습니다.':
+        'Masks for {count} textures are ready.',
+    '텍스처 {count}개를 골랐습니다. 편집기에서 텍스처마다 탭을 바꿔 가며 광택을 줄 곳을 고릅니다. 피부 후보가 미리 칠해져 있습니다.':
+        '{count} textures checked. In the editor, switch tabs to choose where each texture shines. Skin suggestions are painted in already.',
+    '{hint}\n광택이 이미 있는 텍스처는 그 마스크를 그대로 씁니다.':
+        '{hint}\nTextures that already shine keep their mask.',
+    '피부로 보이는 텍스처 {count}개를 미리 체크했습니다. 그림이 같아서 마스크 하나로 처리합니다.':
+        'Checked {count} textures that look like skin. They hold the same picture, so they share one mask.',
+    '그림이 같은 텍스처 {count}개라 마스크 하나로 처리합니다. 부위 {parts}개를 체크했습니다.':
+        '{count} textures hold the same picture, so they share one mask. {parts} parts checked.',
+    '피부로 보이는 텍스처 {count}개를 미리 체크했습니다. 아틀라스 배치가 대부분 같아서 ‘마스크 하나로’를 켰습니다. 따로 만들려면 끄세요.':
+        'Checked {count} textures that look like skin. Their atlas layout is mostly the same, so ‘One mask for all’ is on. Turn it off for a mask each.',
+    '체크한 텍스처들의 아틀라스 배치가 대부분 같아서 ‘마스크 하나로’를 켰습니다. 따로 만들려면 끄세요.':
+        'The checked textures mostly share one atlas layout, so ‘One mask for all’ is on. Turn it off for a mask each.',
+    '노말맵이 DDS가 아니라서 잔결을 만들 수 없습니다 ({file}).':
+        'The normal map is not a DDS, so skin detail cannot be made from it ({file}).',
+    '{name} 적용 완료 · 게임에서 F10으로 확인하세요.\n아직 광택이 없는 피부 텍스처 {texture}을(를) 체크해 두었습니다. ‘다음 · 마스크 선택’으로 이어서 하세요.':
+        '{name} applied · Press F10 in game to check it.\nSkin textures without gloss yet are checked: {texture}. Continue with ‘Next · Choose mask’.',
 }
 
 
@@ -1022,4 +1057,39 @@ CHINESE = {
         '发生了意外错误。文件可能没有被修改，请重新打开 INI 确认。\n\n{error}',
     '예상하지 못한 오류가 발생했습니다. 파일은 바뀌지 않았을 수 있으니 INI를 다시 열어 확인하세요.\n\n{error}\n\n오류 기록 파일\n{path}\n\n제작자에게 문의할 때 이 파일을 함께 보내 주세요.':
         '发生了意外错误。文件可能没有被修改，请重新打开 INI 确认。\n\n{error}\n\n错误记录文件\n{path}\n\n联系作者时请附上此文件。',
+    # 3.3: several textures, one mask each
+    '마스크 {count}개 사용':
+        '使用 {count} 个遮罩',
+    '{name}의 피부 영역을 선택하세요.':
+        '请选择 {name} 的皮肤区域。',
+    '같은 아틀라스 배치면 마스크 하나로 (모든 텍스처에 같은 마스크)':
+        '全部共用一个遮罩（仅当贴图的图集布局相同时）',
+    '피부로 보이는 텍스처 {count}개를 미리 체크했습니다. 아니면 체크를 해제하세요.':
+        '已预先勾选 {count} 张看起来是皮肤的贴图。如果不是，请取消勾选。',
+    '광택 있음':
+        '已有光泽',
+    '피부 후보':
+        '皮肤候选',
+    '텍스처를 여러 개 고를 수 있습니다. 텍스처마다 마스크를 따로 만듭니다':
+        '可以勾选多张贴图。每张贴图各自制作遮罩',
+    '텍스처 {count}개를 골랐습니다. 텍스처마다 마스크를 만들어 한 번에 적용합니다. 같은 아틀라스 배치면 ‘마스크 하나로’를 체크하세요.':
+        '已勾选 {count} 张贴图。每张贴图各自制作遮罩，并一次性应用。如果图集布局相同，请勾选“全部共用一个遮罩”。',
+    '텍스처 {count}개의 마스크가 준비되었습니다.':
+        '{count} 张贴图的遮罩已准备好。',
+    '텍스처 {count}개를 골랐습니다. 편집기에서 텍스처마다 탭을 바꿔 가며 광택을 줄 곳을 고릅니다. 피부 후보가 미리 칠해져 있습니다.':
+        '已勾选 {count} 张贴图。在编辑器中切换标签，为每张贴图选择光泽区域。皮肤候选已预先涂好。',
+    '{hint}\n광택이 이미 있는 텍스처는 그 마스크를 그대로 씁니다.':
+        '{hint}\n已有光泽的贴图继续使用原来的遮罩。',
+    '피부로 보이는 텍스처 {count}개를 미리 체크했습니다. 그림이 같아서 마스크 하나로 처리합니다.':
+        '已预先勾选 {count} 张看起来是皮肤的贴图。它们的图案相同，因此共用一个遮罩。',
+    '그림이 같은 텍스처 {count}개라 마스크 하나로 처리합니다. 부위 {parts}개를 체크했습니다.':
+        '{count} 张贴图图案相同，共用一个遮罩。已勾选 {parts} 个部位。',
+    '피부로 보이는 텍스처 {count}개를 미리 체크했습니다. 아틀라스 배치가 대부분 같아서 ‘마스크 하나로’를 켰습니다. 따로 만들려면 끄세요.':
+        '已预先勾选 {count} 张看起来是皮肤的贴图。它们的图集布局基本相同，已开启“全部共用一个遮罩”。如需分别制作，请关闭。',
+    '체크한 텍스처들의 아틀라스 배치가 대부분 같아서 ‘마스크 하나로’를 켰습니다. 따로 만들려면 끄세요.':
+        '勾选的贴图图集布局基本相同，已开启“全部共用一个遮罩”。如需分别制作，请关闭。',
+    '노말맵이 DDS가 아니라서 잔결을 만들 수 없습니다 ({file}).':
+        '法线贴图不是 DDS，无法制作细纹法线（{file}）。',
+    '{name} 적용 완료 · 게임에서 F10으로 확인하세요.\n아직 광택이 없는 피부 텍스처 {texture}을(를) 체크해 두었습니다. ‘다음 · 마스크 선택’으로 이어서 하세요.':
+        '{name} 已应用 · 请在游戏中按 F10 确认。\n尚无光泽的皮肤贴图已勾选：{texture}。请点击“下一步 · 选择遮罩”继续。',
 }

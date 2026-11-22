@@ -184,8 +184,13 @@ class Editor:
     SAME = "(표시 텍스처 사용)"
     VIEWS = ("선택 겹쳐 보기", "원본 보기", "흑백 마스크")
 
+    # One tab's selection while another texture tab is shown.
+    TAB_STATE = ("base", "reference", "mask", "loaded", "viewport", "edits", "redo_edits", "suggestion", "previous")
+
     def __init__(self, window, mod, resources, output=None, preview=None, accept_selection=False, previous=None,
-                 prefer=None):
+                 prefer=None, textures=None):
+        """textures: [(tab label, diffuse path, previous MaskSelection or None)] to choose one mask for each
+        texture of a mod in one window (an upper and a lower body, say). The result is then a list."""
         import tkinter as tk
         from tkinter import ttk, filedialog, messagebox
         from PIL import ImageTk
@@ -194,6 +199,12 @@ class Editor:
         self.tk, self.dialog, self.message, self.ImageTk = tk, filedialog, messagebox, ImageTk
         self.window, self.mod = window, Path(mod)
         self.ui = WindowLanguage(window)
+        self.textures = list(textures or ())
+        if self.textures:
+            accept_selection = True
+            _, prefer, previous = self.textures[0]
+        self.current = 0
+        self.tab_states = {}
         self.accept_selection = accept_selection
         self.result = None
         self.output = Path(output).resolve() if output else None
@@ -222,6 +233,13 @@ class Editor:
         ttk.Label(header, textvariable=self.ui.var("OilSkin 마스크 편집기"),
                   style="Header.TLabel").pack(side="left")
         self.ui.button(header).pack(side="right")
+        self.tab = tk.IntVar(window, 0)
+        if self.textures:
+            tabs = ttk.Frame(header, style="Header.TFrame")
+            tabs.pack(side="left", padx=(18, 0))
+            for index, (label, _, _) in enumerate(self.textures):
+                ttk.Radiobutton(tabs, text=label, value=index, variable=self.tab, style="Selected.Toolbutton",
+                                command=self.switch_tab).pack(side="left", padx=(0, 3))
 
         self.atlas = tk.StringVar(window, self.add_path(previous.atlas) if previous else
                                   self.add_path(prefer) if prefer else next(iter(self.paths), ""))
@@ -394,8 +412,9 @@ class Editor:
         status_label = ttk.Label(footer, textvariable=self.status, style="Hint.TLabel", wraplength=470)
         status_label.grid(row=0, column=0, sticky="w")
         self.with_png = tk.BooleanVar(window, bool(preview))
-        self.save_button = ttk.Button(footer, textvariable=self.ui.var("이 마스크 사용" if accept_selection else "DDS 저장…"),
-                                      command=self.export, style="Primary.TButton")
+        save_label = (self.ui.var("마스크 {count}개 사용", count=len(self.textures)) if self.textures else
+                      self.ui.var("이 마스크 사용" if accept_selection else "DDS 저장…"))
+        self.save_button = ttk.Button(footer, textvariable=save_label, command=self.export, style="Primary.TButton")
         self.save_button.grid(row=0, column=2, sticky="e")
         if not accept_selection:
             ttk.Checkbutton(footer, textvariable=self.ui.var("PNG도 저장"), variable=self.with_png,
@@ -510,6 +529,51 @@ class Editor:
         self.update_buttons()
         self.status.set("{width} × {height} px · 피부를 클릭하거나 ‘아틀라스 칸’으로 영역을 고르세요.",
                         width=base.width, height=base.height)
+        if self.textures and not self.edits:
+            # With a tab for each texture, every tab starts from the skin suggestion.
+            self.window.after_idle(self.suggest)
+
+    def tab_state(self):
+        state = {name: getattr(self, name) for name in self.TAB_STATE}
+        state.update(atlas=self.atlas.get(), source=self.source.get(), tiles=self.tile_numbers.get(),
+                     grid=(self.columns.get(), self.rows.get()))
+        return state
+
+    def switch_tab(self):
+        index = self.tab.get()
+        if index == self.current:
+            return
+        self.tab_states[self.current] = self.tab_state()
+        self.current = index
+        state = self.tab_states.get(index)
+        if state is None:
+            _, prefer, previous = self.textures[index]
+            for name in self.TAB_STATE:
+                setattr(self, name, None)
+            self.edits, self.redo_edits, self.previous = [], [], previous
+            self.atlas.set(self.add_path(Path(previous.atlas if previous else prefer)) if previous or prefer else "")
+            self.source.set(self.add_path(previous.reference) if previous and previous.reference else self.SAME)
+            self.tile_numbers.set("")
+            self.update_choices()
+        else:
+            for name in self.TAB_STATE:
+                setattr(self, name, state[name])
+            self.atlas.set(state["atlas"])
+            self.source.set(state["source"])
+            self.tile_numbers.set(state["tiles"])
+            for spin, length in zip(self.grid_spins, self.base.size if self.base is not None else ()):
+                spin.configure(to=min(64, length))
+            self.columns.set(state["grid"][0])
+            self.rows.set(state["grid"][1])
+        self.render()
+        self.update_navigation()
+        self.update_buttons()
+        if state is None and self.atlas.get():
+            self.load_maps()
+        elif state is None:
+            self.status.set("표시할 디퓨즈를 고르세요.")
+        else:
+            self.status.set("작업 {count}개 · 흑백 마스크에서 흰색 부분에 광택이 적용됩니다.", count=len(self.edits))
 
     def close(self):
         if self.dirty and not self.message.askyesno(
@@ -873,11 +937,14 @@ class Editor:
         self.import_button.state(["!disabled"] if self.base is not None else ["disabled"])
         self.undo_button.state(["!disabled"] if self.edits else ["disabled"])
         self.redo_button.state(["!disabled"] if self.redo_edits else ["disabled"])
-        self.save_button.state(["!disabled"] if self.mask is not None and self.mask.getbbox() else ["disabled"])
+        ready = self.mask is not None and (self.textures or self.mask.getbbox())
+        self.save_button.state(["!disabled"] if ready else ["disabled"])
 
     def export(self):
         if self.mask is None:
             return
+        if self.textures:
+            return self.accept_all()
         if self.accept_selection:
             if not self.mask.getbbox():
                 self.message.showerror(tr("마스크 선택"), tr("피부 영역을 선택하세요."), parent=self.window)
@@ -905,6 +972,25 @@ class Editor:
         self.message.showinfo(tr("저장 완료"),str(path) + (f"\n{preview}" if preview else ""),parent=self.window)
 
 
+    def accept_all(self):
+        """One selection for each texture tab, in tab order. An empty tab is shown again."""
+        self.tab_states[self.current] = self.tab_state()
+        chosen = []
+        for index, (label, _, _) in enumerate(self.textures):
+            state = self.tab_states.get(index)
+            if state is None or state["mask"] is None or not state["mask"].getbbox():
+                self.tab.set(index)
+                self.switch_tab()
+                self.message.showerror(tr("마스크 선택"), tr("{name}의 피부 영역을 선택하세요.", name=label),
+                                       parent=self.window)
+                return
+            atlas, reference = state["loaded"]
+            chosen.append(MaskSelection(self.paths[atlas], self.paths.get(reference), tuple(state["edits"]),
+                                        state["mask"]))
+        self.result = chosen
+        self.window.destroy()
+
+
 def launch_editor(root, resources, output=None, preview=None):
     import tkinter as tk
 
@@ -919,11 +1005,13 @@ def edit_mask(root, resources, parent=None):
     return chosen.mask if chosen else None
 
 
-def select_mask(root, resources, parent=None, previous=None, prefer=None):
+def select_mask(root, resources, parent=None, previous=None, prefer=None, textures=None):
+    """The chosen MaskSelection, or with textures a list of them, one per texture; None if closed."""
     import tkinter as tk
 
     window = tk.Toplevel(parent) if parent is not None else tk.Tk()
-    editor = Editor(window, root, resources, accept_selection=True, previous=previous, prefer=prefer)
+    editor = Editor(window, root, resources, accept_selection=True, previous=previous, prefer=prefer,
+                    textures=textures)
     if parent is None:
         window.mainloop()
     else:

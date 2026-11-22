@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_oilskin_toolkit import SOURCE, cli, edit_like_a_user, make_called_mod, make_mod
 
 import tkinter as tk
+from PIL import Image
 from tkinter import messagebox
 
 import oilskin_errors
@@ -250,9 +251,14 @@ class Gui(unittest.TestCase):
         self.assertIn("BodyDiffuse.dds", labels[0])
         self.assertIn("HairDiffuse.dds", labels[1])
         self.assertEqual(len(app.group_buttons.winfo_children()), 2)
-        self.assertEqual(app.checked, set())
+        # The body texture looks like skin, so it starts checked (3.3); the hair does not.
+        self.assertIn("피부 후보", labels[0])
+        self.assertNotIn("피부 후보", labels[1])
+        self.assertEqual({row.label for row in app.rows if row.id in app.checked}, {"Arms", "Legs", "Shoes"})
         # The texture buttons come first; the list is folded until it is asked for.
         self.assertFalse(app.table.winfo_ismapped())
+        app.group_buttons.winfo_children()[0].invoke()
+        self.assertEqual(app.checked, set())
         app.group_buttons.winfo_children()[0].invoke()
         self.assertEqual({row.label for row in app.rows if row.id in app.checked}, {"Arms", "Legs", "Shoes"})
         app.show_list.set(True)
@@ -268,6 +274,117 @@ class Gui(unittest.TestCase):
         # The choice can still be changed by hand.
         app.toggle_row(str(next(row.id for row in app.rows if row.label == "Arms")))
         self.assertEqual({row.label for row in app.rows if row.id in app.checked}, {"Hair", "Arms"})
+
+    def two_textures(self):
+        """Pretend the mod draws part 1 from an upper and parts 2-3 from a lower body texture."""
+        app = self.app
+        app.groups = [([self.mod / "UpperBodyDiffuse.dds"], [1]), ([self.mod / "LowerBodyDiffuse.dds"], [2, 3])]
+        app.checked = set()
+        app.show_groups()
+        for button in app.group_buttons.winfo_children():
+            button.invoke()
+        self.window.update()
+
+    def test_two_textures_get_a_mask_each_in_one_apply(self):
+        from PIL import Image, ImageDraw
+        from oilskin_ini_patch import block_masks, hooked_masks
+        from oilskin_mask_editor import MaskSelection
+        original = self.ini.read_bytes()
+        app = self.app
+        self.two_textures()
+        self.assertEqual(app.checked, {1, 2, 3})
+        self.assertEqual(len(app.texture_jobs()), 2)
+        self.assertTrue(app.share_check.winfo_ismapped())
+        self.assertEqual(app.mode.get(), "edit")
+        self.assertTrue(app.mode_buttons["file"].instate(["disabled"]))
+        self.assertTrue(app.effect_buttons["both"].instate(["disabled"]))
+        masks = []
+        for box in ((0, 0, 31, 31), (32, 32, 63, 63)):
+            mask = Image.new("L", (64, 64))
+            ImageDraw.Draw(mask).rectangle(box, fill=255)
+            masks.append(MaskSelection(self.mod / "BodyDiffuse.dds", None, (), mask))
+        with mock.patch.object(install_ui, "select_mask", return_value=masks) as opened, \
+                mock.patch.object(messagebox, "showerror") as shown:
+            app.preview()
+            self.assertFalse(shown.called, shown.call_args)
+            self.assertEqual([name for name, _, _ in opened.call_args.kwargs["textures"]],
+                             ["UpperBodyDiffuse.dds", "LowerBodyDiffuse.dds"])
+            self.assertEqual(len(app.plan.masks()), 2)
+            app.apply()
+            self.assertFalse(shown.called, shown.call_args)
+        data = self.ini.read_bytes()
+        self.assertEqual(block_masks(data), ["OilSkin_Body_Mask.dds", "OilSkin_Body_Mask_2.dds"])
+        self.assertEqual(len(hooked_masks(data)), 3)
+        with mock.patch.object(messagebox, "askyesno", return_value=True):
+            app.undo()
+        self.assertEqual(self.ini.read_bytes(), original)
+        self.assertFalse((self.mod / "OilSkin_Body_Mask_2.dds").exists())
+
+    def test_textures_with_the_same_picture_share_a_mask_by_themselves(self):
+        """Some mods give one picture two names (AstraTorsoA and AstraLegsA). That is one mask."""
+        import shutil
+        app = self.app
+        shutil.copy(self.mod / "BodyDiffuse.dds", self.mod / "LegsDiffuse.dds")
+        app.groups = [([self.mod / "BodyDiffuse.dds"], [1]), ([self.mod / "LegsDiffuse.dds"], [2, 3])]
+        app.checked = set()
+        app.show_groups()
+        for button in app.group_buttons.winfo_children():
+            button.invoke()
+        self.window.update()
+        self.assertEqual(app.texture_jobs(), [(0, [1, 2, 3])])
+        self.assertFalse(app.share_check.winfo_ismapped())
+        self.assertFalse(app.effect_buttons["both"].instate(["disabled"]))
+        self.assertIn("마스크 하나로", app.message.get())
+
+    def test_a_mostly_shared_layout_turns_on_one_mask(self):
+        """AstraTorsoA and AstraLegsA differ in one quarter only: one mask for all starts on, and stays a choice."""
+        app = self.app
+        with Image.open(self.mod / "BodyDiffuse.dds") as image:
+            legs = image.convert("RGBA")
+        legs.paste((255, 0, 0, 255), (0, 0, 32, 32))
+        legs.save(self.mod / "LegsDiffuse.dds")
+        app.groups = [([self.mod / "BodyDiffuse.dds"], [1]), ([self.mod / "LegsDiffuse.dds"], [2, 3])]
+        app.checked = set()
+        app.show_groups()
+        for button in app.group_buttons.winfo_children():
+            button.invoke()
+        self.window.update()
+        self.assertTrue(app.share_mask.get())
+        self.assertTrue(app.share_check.winfo_ismapped())
+        self.assertEqual(len(app.texture_jobs()), 1)
+        self.assertIn("대부분 같아서", app.message.get())
+        app.share_mask.set(False)
+        app.selection_changed()
+        self.assertEqual(len(app.texture_jobs()), 2)
+        # Unchecking down to one texture forgets the choice.
+        app.share_mask.set(True)
+        app.group_buttons.winfo_children()[1].invoke()
+        self.assertFalse(app.share_mask.get())
+
+    def test_after_one_texture_the_next_skin_texture_is_offered(self):
+        """Applying one texture of an INI checks the skin textures still without gloss and says so."""
+        make_called_mod(self.mod)
+        app = self.app
+        with mock.patch.object(app, "skin_groups", return_value=[0, 1]):
+            app.load_draws()
+            body = sorted(app.groups[0][1])
+            self.preview_and_apply(ids=body)
+        hair = set(app.groups[1][1])
+        self.assertEqual(app.checked, hair)
+        self.assertEqual(app.mode.get(), "edit")
+        self.assertIn("HairDiffuse.dds", app.message.get())
+        self.assertIn("이어서", app.message.get())
+
+    def test_one_mask_for_textures_with_the_same_layout(self):
+        app = self.app
+        self.two_textures()
+        app.share_mask.set(True)
+        app.selection_changed()
+        self.assertEqual(app.texture_jobs(), [(0, [1, 2, 3])])
+        self.assertFalse(app.mode_buttons["file"].instate(["disabled"]))
+        self.preview_and_apply(ids=(1, 2, 3))
+        from oilskin_ini_patch import block_masks
+        self.assertEqual(block_masks(self.ini.read_bytes()), ["OilSkin_Body_Mask.dds"])
 
     def test_editor_opens_on_the_picked_texture(self):
         import oilskin_mask_editor as editor
@@ -325,6 +442,39 @@ class EditorGui(unittest.TestCase):
             return bool(self.window.winfo_exists())
         except tk.TclError:
             return False
+
+    def test_texture_tabs_keep_their_own_mask(self):
+        from create_oilskin_body_mask import dds_resources
+        (self.mod / "LowerBodyDiffuse.dds").write_bytes((self.mod / "BodyDiffuse.dds").read_bytes())
+        top = tk.Toplevel(self.window)
+        textures = [("Upper", self.mod.resolve() / "BodyDiffuse.dds", None),
+                    ("Lower", self.mod.resolve() / "LowerBodyDiffuse.dds", None)]
+        with mock.patch("oilskin_suggest.suggest_mask", side_effect=lambda base, ref: (Image.new("L", base.size), "none")):
+            editor = self.module.Editor(top, self.mod.resolve(), dds_resources(self.mod.resolve()), textures=textures)
+            self.window.update()
+            self.assertEqual(editor.paths[editor.atlas.get()].name, "BodyDiffuse.dds")
+            editor.commit(self.module.TileEdit(2, 2, (1,), 255))
+            upper = editor.mask.copy()
+            editor.tab.set(1)
+            editor.switch_tab()
+            self.window.update()
+            self.assertEqual(editor.paths[editor.atlas.get()].name, "LowerBodyDiffuse.dds")
+            self.assertIsNone(editor.mask.getbbox())
+            # An empty tab stops the accept and is shown.
+            editor.tab.set(0)
+            editor.switch_tab()
+            with mock.patch.object(editor.message, "showerror") as told:
+                editor.export()
+                self.assertTrue(told.called)
+            self.assertEqual(editor.tab.get(), 1)
+            editor.commit(self.module.TileEdit(2, 2, (4,), 255))
+            editor.tab.set(0)
+            editor.switch_tab()
+            self.assertEqual(list(editor.mask.getdata()), list(upper.getdata()))
+            editor.export()
+        self.assertEqual([sel.atlas.name for sel in editor.result], ["BodyDiffuse.dds", "LowerBodyDiffuse.dds"])
+        self.assertEqual(list(editor.result[0].mask.getdata()), list(upper.getdata()))
+        self.assertNotEqual(editor.result[1].mask.getbbox(), None)
 
     def test_close_asks_only_when_there_is_unsaved_work(self):
         editor = self.editor

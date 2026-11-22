@@ -634,20 +634,22 @@ def _publish(ini, outputs):
                 raise
 
 
-def commit_pair(ini, original, patched, dds, payload, *, sources=None, extra=None):
+def commit_pair(ini, original, patched, dds, payload, *, sources=None, extra=None, more=None):
     """Install bytes for one INI. Call with an absolute or INI-relative DDS path.
 
     extra maps more INI-relative DDS names to their bytes, such as the character name picture.
-    They are owned and removed on undo like the mask.
+    They are owned and removed on undo like the mask. more maps the masks of other textures that
+    the same patch connects (an upper and a lower body in separate textures, say).
     """
     ini = _ini_path(ini)
     dds = _dds_path(ini, dds)
     extra = {_dds_path(ini, name): data for name, data in (extra or {}).items()}
-    if dds in extra:
+    more = {_dds_path(ini, name): data for name, data in (more or {}).items()}
+    if dds in extra or dds in more or set(extra) & set(more):
         raise ValueError("The mask and the name picture need different DDS filenames.")
     state_path = _sidecar(ini, STATE_SUFFIX)
     mask_hash = _digest(payload)
-    with _lock(ini), _lock(dds), _lock_outputs(extra):
+    with _lock(ini), _lock(dds), _lock_outputs([*extra, *more]):
         if _normal_record(ini):
             raise ValueError(f"Undo the newer normal-detail installation before editing this mask: {ini}")
         check_sources(sources or {})
@@ -660,37 +662,46 @@ def commit_pair(ini, original, patched, dds, payload, *, sources=None, extra=Non
         owned = {} if receipt is None else {receipt["mask"]: receipt["mask_hash"], **receipt.get("extra", {})}
         same_install = (receipt is not None and original != patched and current == original and not extra
                         and receipt["after"] == state["before"])
-        if same_install and state["mask"] not in owned:
-            # Another texture of this INI (a separate lower body, say) with a mask of its own. It joins
-            # the recorded installation, so one undo restores the original INI and removes every mask.
+        masks = {dds: payload, **more}
+        new = {path: data for path, data in masks.items() if path.relative_to(ini.parent).as_posix() not in owned}
+        if same_install and all(owned[path.relative_to(ini.parent).as_posix()] == _digest(data)
+                                for path, data in masks.items() if path not in new):
+            # More draws for recorded masks, and masks for other textures of this INI (a separate
+            # lower body, say). New masks join the recorded installation, so one undo restores the
+            # original INI and removes every mask.
             backup = _mask_backup(ini, receipt)
             if not _regular(backup) or _digest_file(backup) != receipt["before"]:
                 raise ValueError(f"Backup missing or changed; inspect before undo: {backup}")
+            for path, data in masks.items():
+                if path in new:
+                    continue
+                refs = _refs(path, _digest(data))
+                if not _verify_mask(path, _digest(data)) or not refs or _user(ini, path) not in refs["users"]:
+                    raise ValueError(f"Active installation is missing its DDS or record: {path}")
             check_sources(sources or {})
-            _verify_mask(dds, mask_hash)
-            _refs(dds, mask_hash)
-            _publish(ini, {dds: payload})
+            for path, data in new.items():
+                _verify_mask(path, _digest(data))
+                _refs(path, _digest(data))
+            _publish(ini, new)
             try:
                 _write(ini, patched, replace=True, expected=original)
             except BaseException:
-                _forget_claim(ini, dds, mask_hash)
+                for path, data in new.items():
+                    _forget_claim(ini, path, _digest(data))
                 raise
+            added = {path.relative_to(ini.parent).as_posix(): _digest(data) for path, data in new.items()}
             _write(state_path, _encode(dict(receipt, after=state["after"],
-                                            extra=dict(receipt.get("extra", {}), **{state["mask"]: mask_hash}))),
+                                            **({"extra": dict(receipt.get("extra", {}), **added)} if added else {}))),
                    replace=True)
-            return f"Installed {dds} for more draws in {ini}. Original backup: {backup}"
-        if same_install and owned.get(state["mask"]) == mask_hash:
-            # More draws for a mask already recorded (the first one or one added later).
-            backup = _mask_backup(ini, receipt)
-            if not _regular(backup) or _digest_file(backup) != receipt["before"]:
-                raise ValueError(f"Backup missing or changed; inspect before undo: {backup}")
-            refs = _refs(dds, mask_hash)
-            if not _verify_mask(dds, mask_hash) or not refs or _user(ini, dds) not in refs["users"]:
-                raise ValueError(f"Active installation is missing its DDS or record: {dds}")
-            check_sources(sources or {})
-            _write(ini, patched, replace=True, expected=original)
-            _write(state_path, _encode(dict(receipt, after=state["after"])), replace=True)
-            return f"Installed more draws in {ini}. Original backup: {backup}"
+            if not new:
+                return f"Installed more draws in {ini}. Original backup: {backup}"
+            return f"Installed {', '.join(map(str, new))} for more draws in {ini}. Original backup: {backup}"
+        if receipt is None:
+            # A first installation that connects several textures at once owns all their masks.
+            extra.update(more)
+            if extra:
+                state["extra"] = {path.relative_to(ini.parent).as_posix(): _digest(data)
+                                  for path, data in extra.items()}
         if receipt is not None:
             # A second planner may see the already patched INI as its input.
             if "backup_suffix" in receipt:
@@ -760,22 +771,23 @@ def normal_base(ini):
     return None if state is None else b64decode(state["original"], validate=True)
 
 
-def commit_under_normal(ini, current, final, base_patched, dds, payload):
+def commit_under_normal(ini, current, final, base_patched, dds, payload, more=None):
     """Add gloss parts (and their mask, if new) to an INI that has a skin-detail layer on top.
 
     The detail lines stay. final is the current INI with the new parts; base_patched is the INI from
     before the detail layer with the same parts. The detail record learns base_patched as its
     original and final as its result, and the mask is owned by the lower gloss record (or, when gloss
     and detail were installed together, by the detail record), so each undo still restores exactly.
+    more maps the masks of other textures that the same parts connect.
     """
     ini = _ini_path(ini)
     if final == current:
         return f"Already installed: {ini}"
     dds = _dds_path(ini, dds)
-    digest = _digest(payload)
-    relative = dds.relative_to(ini.parent).as_posix()
+    masks = {dds: payload, **{_dds_path(ini, name): data for name, data in (more or {}).items()}}
+    hashes = {path.relative_to(ini.parent).as_posix(): (path, _digest(data)) for path, data in masks.items()}
     normal_path, mask_path = _sidecar(ini, NORMAL_SUFFIX), _sidecar(ini, STATE_SUFFIX)
-    with _lock(ini), _lock(dds):
+    with _lock(ini), _lock_outputs(masks):
         normal = _normal_record(ini)
         if normal is None or ini.read_bytes() != current or not _normal_active(normal, current):
             raise ValueError(f"INI changed since the patch was prepared: {ini}")
@@ -790,35 +802,36 @@ def commit_under_normal(ini, current, final, base_patched, dds, payload):
                 # Gloss and detail were installed together: the detail undo removes all of it.
                 base_patched = base
             owned = dict(normal["files"])
-        if relative in owned and owned[relative] != digest:
-            raise ValueError(f"Another DDS exists at {dds}. Choose a different mask filename or undo the prior install.")
+        for relative, (path, digest) in hashes.items():
+            if relative in owned and owned[relative] != digest:
+                raise ValueError(f"Another DDS exists at {path}. Choose a different mask filename or undo the prior install.")
         # Undo must still land exactly: detail undo gives base_patched, then gloss undo the original.
         from oilskin_unpatch import strip_hooks
         if strip_hooks(final, base_patched, normal=True) != base_patched:
             raise ValueError(f"Could not separate the OilSkin lines from the skin-detail layer; preserving the INI: {ini}")
-        new_file = relative not in owned
-        if new_file:
-            _verify_mask(dds, digest)
-            _refs(dds, digest)
-            _publish(ini, {dds: payload})
+        new = {relative: (path, digest) for relative, (path, digest) in hashes.items() if relative not in owned}
+        for path, digest in new.values():
+            _verify_mask(path, digest)
+            _refs(path, digest)
+        _publish(ini, {path: masks[path] for path, _ in new.values()})
         try:
             _write(ini, final, replace=True, expected=current)
         except BaseException:
-            if new_file:
-                _forget_claim(ini, dds, digest)
+            for path, digest in new.values():
+                _forget_claim(ini, path, digest)
             raise
         updated = dict(normal, after=_digest(final))
         if "rebind_hash" in normal:
             updated["rebind_hash"] = _normal_rebind_hash(final)
         if lower is not None:
             updated.update(original=b64encode(base_patched).decode("ascii"), before=_digest(base_patched))
-            extra = dict(lower.get("extra", {}), **({relative: digest} if new_file else {}))
+            extra = dict(lower.get("extra", {}), **{relative: digest for relative, (_, digest) in new.items()})
             _write(mask_path, _encode(dict(lower, after=_digest(base_patched), **({"extra": extra} if extra else {}))),
                    replace=True)
-        elif new_file:
-            updated["files"] = dict(normal["files"], **{relative: digest})
+        elif new:
+            updated["files"] = dict(normal["files"], **{relative: digest for relative, (_, digest) in new.items()})
         _write(normal_path, _encode(updated), replace=True)
-    return f"Installed {dds.name} for more draws in {ini}; the skin-detail layer was kept."
+    return f"Installed {', '.join(path.name for path in masks)} for more draws in {ini}; the skin-detail layer was kept."
 
 
 def add_character_slot(ini, name_picture, char_id):

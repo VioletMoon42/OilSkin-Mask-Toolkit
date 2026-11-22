@@ -1,10 +1,12 @@
 """Select draws, prepare a skin mask and review the exact pair of files to install."""
 import os
 from pathlib import Path
+import re
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
+import numpy as np
 from PIL import Image, ImageTk
 
 from create_oilskin_body_mask import dds_resources
@@ -24,6 +26,29 @@ from oilskin_viewport import AtlasViewport, wheel_steps
 
 
 SHIFT_MASK, CONTROL_MASK = 0x0001, 0x0004
+# Texture names that usually hold skin, for the "skin candidate" tag and the first checks.
+SKIN_NAME = re.compile("|".join(("body", "torso", "leg", "skin", "upper", "lower", "chest", "바디", "피부")),
+                       re.IGNORECASE)
+NOT_SKIN = re.compile(r"hair|face|eye|weapon|cloth|dress", re.IGNORECASE)
+
+
+def skin_candidate(files):
+    name = files[0].stem
+    return bool(SKIN_NAME.search(name)) and not NOT_SKIN.search(name)
+
+
+def mask_strip(masks, height=None):
+    """The masks side by side (texture order) as one picture, each scaled to the same height."""
+    height = height or max(mask.height for mask in masks)
+    scaled = [mask.resize((max(1, round(mask.width * height / mask.height)), height), Image.Resampling.BILINEAR)
+              for mask in masks]
+    gap = max(2, height // 40)
+    strip = Image.new("L", (sum(m.width for m in scaled) + gap * (len(scaled) - 1), height), 40)
+    x = 0
+    for mask in scaled:
+        strip.paste(mask, (x, 0))
+        x += mask.width + gap
+    return strip
 
 
 class MaskViewer(tk.Toplevel):
@@ -138,6 +163,10 @@ class InstallWindow:
         self.hooked = set()
         self.hook_masks = {}   # draw id -> the mask DDS that already connects it
         self.groups = []
+        self.group_vars = []
+        self.skin_indexes = []  # texture groups that look like skin: tagged, and checked on a fresh INI
+        self.edited_many = {}   # texture group index -> MaskSelection, when several textures get a mask each
+        self.pictures = {}      # texture path -> small copy, to tell textures with the same picture
         self.preferred_atlas = None
         self.range_anchor = None
         self.shown_bytes = self.plan = self.source_stamp = self.edited = None
@@ -255,7 +284,12 @@ class InstallWindow:
         self.group_buttons = ttk.Frame(picker, style="Surface.TFrame")
         self.group_buttons.grid(row=2, column=0, sticky="ew")
         self.group_buttons.columnconfigure(0, weight=1)
-        self.group_choice = tk.IntVar(page, -1)
+        self.share_mask = tk.BooleanVar(page, False)
+        self.share_check = ttk.Checkbutton(picker, variable=self.share_mask, command=self.selection_changed,
+                                           textvariable=self.ui.var("같은 아틀라스 배치면 마스크 하나로 (모든 텍스처에 같은 마스크)"),
+                                           style="Surface.TCheckbutton")
+        self.share_check.grid(row=3, column=0, sticky="w", pady=(3, 0))
+        self.share_check.grid_remove()
         self.group_labels = []
         self.show_list = tk.BooleanVar(page, True)
         bar = ttk.Frame(page)
@@ -532,7 +566,20 @@ class InstallWindow:
             self.mode_bar.pack_forget()
         else:
             self.mode_bar.pack(fill="x", pady=(9, 0))
-        if mode == "edit":
+        jobs = self.texture_jobs()
+        if mode == "edit" and len(jobs) > 1:
+            need = [i for i, ids in jobs if self.job_mask(ids) is None]
+            done = all(i in self.edited_many for i in need)
+            self.edit_label.set("마스크 다시 편집…" if need and done else "마스크 편집기 열기…")
+            if need:
+                self.edit_button.pack(side="left")
+            self.mask_hint.set("텍스처 {count}개의 마스크가 준비되었습니다." if done else
+                               "텍스처 {count}개를 골랐습니다. 편집기에서 텍스처마다 탭을 바꿔 가며 광택을 줄 곳을 고릅니다. 피부 후보가 미리 칠해져 있습니다.",
+                               count=len(jobs))
+            if len(need) < len(jobs):
+                self.mask_hint.set("{hint}\n광택이 이미 있는 텍스처는 그 마스크를 그대로 씁니다.",
+                                   hint=Message(self.mask_hint.key, **self.mask_hint.fields))
+        elif mode == "edit":
             self.edit_label.set("마스크 다시 편집…" if self.edited else "마스크 편집기 열기…")
             self.edit_button.pack(side="left")
             self.mask_hint.set("편집한 마스크가 준비되었습니다." if self.edited else "피부 텍스처에서 광택을 줄 곳을 색상, 브러시 또는 아틀라스 칸으로 고릅니다.")
@@ -580,8 +627,12 @@ class InstallWindow:
         self.rows, self.checked, self.hooked = [], set(), set()
         self.hook_masks = {}
         self.groups, self.preferred_atlas = [], None
+        self.skin_indexes = []
         self.range_anchor = None
         self.edited = self.shown_bytes = None
+        self.edited_many = {}
+        self.pictures = {}
+        self.share_mask.set(False)
         self.search.set("")
         self.update_mode()
         self.undo_button.state(["disabled"])
@@ -627,7 +678,21 @@ class InstallWindow:
                 self.message.set(exc.args[0] if len(exc.args) == 1 and isinstance(exc.args[0], str) else str(exc))
         else:
             self.message.set("캐릭터 INI를 선택하세요." if self.root else "캐릭터 모드 폴더 또는 INI를 열어 시작하세요.")
-        self.group_choice.set(-1)
+        self.skin_indexes = self.skin_groups()
+        candidates = [self.groups[i][1] for i in self.skin_indexes]
+        if candidates and self.shown_bytes is not None and not has_gloss(self.shown_bytes):
+            # First time on this INI: start with the textures that look like skin. One click undoes it.
+            for ids in candidates:
+                self.checked.update(ids)
+            self.preferred_atlas = self.groups[self.skin_indexes[0]][0][0]
+            self.message.set("피부로 보이는 텍스처 {count}개를 미리 체크했습니다. 아니면 체크를 해제하세요.",
+                             count=len(candidates))
+            if len(candidates) > 1 and len(self.split_jobs()) == 1:
+                self.message.set("피부로 보이는 텍스처 {count}개를 미리 체크했습니다. 그림이 같아서 마스크 하나로 처리합니다.",
+                                 count=len(candidates))
+            elif self.suggest_share():
+                self.message.set("피부로 보이는 텍스처 {count}개를 미리 체크했습니다. 아틀라스 배치가 대부분 같아서 ‘마스크 하나로’를 켰습니다. 따로 만들려면 끄세요.",
+                                 count=len(candidates))
         self.show_groups()
         # With texture buttons the list is only for corrections. Show it when it is all there is,
         # or when it carries the marks of an earlier installation.
@@ -641,14 +706,21 @@ class InstallWindow:
         for button in self.group_buttons.winfo_children():
             button.destroy()
         self.group_labels = []
+        self.group_vars = []
         for index, (files, ids) in enumerate(self.groups[:6]):
             label = (tr("{name} 외 텍스처 {more}개 · 부위 {count}개", name=files[0].name, more=len(files) - 1, count=len(ids))
                      if len(files) > 1 else tr("{name} · 부위 {count}개", name=files[0].name, count=len(ids)))
+            if any(i in self.hooked for i in ids):
+                label += "  ·  " + tr("광택 있음")
+            elif index in self.skin_indexes:
+                label += "  ·  " + tr("피부 후보")
             self.group_labels.append(label)
-            ttk.Radiobutton(self.group_buttons, text=label, value=index, variable=self.group_choice,
-                            style="Selected.Toolbutton", command=lambda: self.choose_group(self.group_choice.get())
+            var = tk.BooleanVar(self.group_buttons, bool(ids) and set(ids) <= self.checked)
+            self.group_vars.append(var)
+            ttk.Checkbutton(self.group_buttons, text=label, variable=var, style="Selected.Toolbutton",
+                            command=lambda index=index: self.toggle_group(index)
                             ).grid(row=index, column=0, sticky="ew", pady=(0, 3))
-        self.group_hint.set("텍스처를 고르면 그 텍스처를 쓰는 부위를 모두 체크합니다" if self.groups else
+        self.group_hint.set("텍스처를 여러 개 고를 수 있습니다. 텍스처마다 마스크를 따로 만듭니다" if self.groups else
                             "텍스처 연결을 읽지 못했습니다. 아래 목록에서 직접 체크하세요." if self.rows else
                             "INI를 열면 이 모드의 텍스처가 여기에 표시됩니다.")
 
@@ -666,19 +738,144 @@ class InstallWindow:
             self.table.grid_remove()
 
     def choose_group(self, index):
+        """Only this texture: check every part drawn with it and nothing else."""
         if not 0 <= index < len(self.groups):
             return
-        files, ids = self.groups[index]
-        self.checked = set(ids)
+        self.checked = set(self.groups[index][1])
         self.range_anchor = None
-        self.preferred_atlas = files[0]
+        self.texture_changed(index)
+
+    def toggle_group(self, index):
+        """A texture checkbox: add or remove every part drawn with that texture."""
+        ids = self.groups[index][1]
+        if self.group_vars[index].get():
+            self.checked.update(ids)
+        else:
+            self.checked.difference_update(ids)
+        self.range_anchor = None
+        shared = self.suggest_share()
+        self.texture_changed(index if self.group_vars[index].get() else None)
+        if shared:
+            self.message.set("체크한 텍스처들의 아틀라스 배치가 대부분 같아서 ‘마스크 하나로’를 켰습니다. 따로 만들려면 끄세요.")
+
+    def split_jobs(self):
+        """The checked parts by texture group: [(group index or None, [ids])], most used texture first.
+        Parts that are in no texture group go with the first texture."""
+        owner = {}
+        for index, (_, ids) in enumerate(self.groups):
+            for draw in ids:
+                owner.setdefault(draw, index)
+        split = {}
+        for draw in sorted(self.checked):
+            split.setdefault(owner.get(draw), []).append(draw)
+        if None in split and len(split) > 1:
+            rest = split.pop(None)
+            first = min(split)
+            split[first] = sorted(split[first] + rest)
+        # Textures with the same picture under other names (AstraTorsoA and AstraLegsA, say) share a mask.
+        merged = []
+        for index, ids in sorted(split.items(), key=lambda item: (item[0] is None, item[0])):
+            twin = next((job for job in merged if index is not None and job[0] is not None
+                         and self.same_picture(self.groups[job[0]][0][0], self.groups[index][0][0])), None)
+            if twin is None:
+                merged.append((index, list(ids)))
+            else:
+                twin[1].extend(ids)
+                twin[1].sort()
+        return merged
+
+    def picture(self, path):
+        """(full size, a copy at most 640 px wide) of a texture, or None when it cannot be read."""
+        key = str(path)
+        if key not in self.pictures:
+            try:
+                with Image.open(path) as image:
+                    small = image.convert("RGBA")
+                    size = image.size
+                small.thumbnail((640, 640), Image.Resampling.NEAREST)
+                self.pictures[key] = size, small
+            except (OSError, ValueError, SyntaxError, NotImplementedError, Image.DecompressionBombError):
+                self.pictures[key] = None
+        return self.pictures[key]
+
+    def similarity(self, first, second):
+        """How much of two textures is the same picture, 0 to 1 (compared at a small size)."""
+        a, b = self.picture(first), self.picture(second)
+        if a is None or b is None or a[0] != b[0]:
+            return 0.0
+        a, b = (np.asarray(p[1].convert("RGB").resize((96, 96), Image.Resampling.BOX), dtype=np.int16) for p in (a, b))
+        return float((np.abs(a - b).max(axis=2) <= 8).mean())
+
+    def skin_share(self, path):
+        """Share of the texture the skin suggestion marks, 0 to 1."""
+        from oilskin_suggest import suggest_mask
+        picture = self.picture(path)
+        if picture is None:
+            return 0.0
+        try:
+            mask, _ = suggest_mask(picture[1])
+        except (ValueError, ImportError):
+            return 0.0
+        return float((np.asarray(mask) > 127).mean())
+
+    def skin_groups(self):
+        """Texture groups that look like skin: named like skin (Body, Torso, Legs…), and by the skin
+        suggestion at least a quarter skin with three or more parts. BodyB is often boots or a
+        backpack. If none qualifies, the named group with the most parts."""
+        named = [i for i, (files, _) in enumerate(self.groups[:6]) if skin_candidate(files)]
+        strong = [i for i in named if len(self.groups[i][1]) >= 3 and self.skin_share(self.groups[i][0][0]) >= 0.25]
+        return strong or named[:1]
+
+    def same_picture(self, first, second):
+        return self.similarity(first, second) >= 0.99
+
+    def suggest_share(self):
+        """Turn on one mask for all when the checked textures mostly share one atlas layout
+        (only one quarter differs, say). The user can still turn it off."""
+        split = self.split_jobs()
+        if len(split) < 2 or self.share_mask.get() or any(i is None for i, _ in split):
+            return False
+        first = self.groups[split[0][0]][0][0]
+        if all(self.similarity(first, self.groups[i][0][0]) >= 0.6 for i, _ in split[1:]):
+            self.share_mask.set(True)
+            return True
+        return False
+
+    def texture_jobs(self):
+        """One (group, ids) per mask to make: one per texture, or one in all when they share a mask."""
+        split = self.split_jobs()
+        if len(split) > 1 and not self.share_mask.get():
+            return split
+        return [(split[0][0] if split else None, sorted(self.checked))]
+
+    def job_mask(self, ids):
+        """The mask that already connects some of these parts, or None."""
+        return next((self.hook_masks[i] for i in ids if i in self.hook_masks), None)
+
+    def texture_changed(self, index):
         self.filter_rows()
         self.selection_changed()
+        jobs = self.texture_jobs()
+        if index is not None:
+            self.preferred_atlas = self.groups[index][0][0]
+        if len(jobs) > 1:
+            self.message.set("텍스처 {count}개를 골랐습니다. 텍스처마다 마스크를 만들어 한 번에 적용합니다. 같은 아틀라스 배치면 ‘마스크 하나로’를 체크하세요.",
+                             count=len(jobs))
+            return
+        index = jobs[0][0]
+        if index is None or not self.checked:
+            return
+        files, ids = self.groups[index]
+        self.preferred_atlas = files[0]
         self.message.set("{name}을(를) 쓰는 부위 {count}개를 체크했습니다. 목록에서 빼거나 더할 수 있습니다.",
                          name=files[0].name, count=len(ids))
+        same = [g for g, (_, group_ids) in enumerate(self.groups) if group_ids and set(group_ids) <= self.checked]
+        if len(same) > 1 and len(self.split_jobs()) == 1:
+            self.message.set("그림이 같은 텍스처 {count}개라 마스크 하나로 처리합니다. 부위 {parts}개를 체크했습니다.",
+                             count=len(same), parts=len(self.checked))
         if self.hook_masks:
             # An INI can carry one mask per texture (upper and lower body in separate textures, say).
-            mask = next((self.hook_masks[i] for i in ids if i in self.hook_masks), None)
+            mask = self.job_mask(sorted(self.checked))
             if mask is not None:
                 self.mode.set("file")
                 self.source.set(str(mask))
@@ -760,6 +957,22 @@ class InstallWindow:
         return "break"
 
     def selection_changed(self):
+        for (_, ids), var in zip(self.groups, self.group_vars):
+            var.set(bool(ids) and set(ids) <= self.checked)
+        if len(self.split_jobs()) > 1:
+            self.share_check.grid()
+        else:
+            self.share_check.grid_remove()
+            self.share_mask.set(False)  # A later second texture gets its own choice.
+        many = len(self.texture_jobs()) > 1
+        for value, button in (*self.mode_buttons.items(), *self.effect_buttons.items()):
+            if value not in ("edit", "mask"):
+                button.state(["disabled"] if many else ["!disabled"])
+        if many and self.mode.get() != "edit":
+            self.mode.set("edit")
+        if many and self.effect.get() != "mask":
+            self.effect.set("mask")
+        self.update_mode()
         self.invalidate()
         self.update_counter()
         self.tabs.tab(self.recipe, state="normal" if self.checked else "disabled")
@@ -772,6 +985,9 @@ class InstallWindow:
             self.source.set(path)
 
     def edit_mask(self):
+        jobs = self.texture_jobs()
+        if len(jobs) > 1:
+            return self.edit_masks(jobs)
         try:
             selection = select_mask(self.root, dds_resources(self.root), parent=self.window, previous=self.edited,
                                     prefer=self.preferred_atlas)
@@ -782,6 +998,42 @@ class InstallWindow:
         except (OSError, ValueError, RuntimeError, NotImplementedError, Image.DecompressionBombError) as exc:
             self.error("마스크 편집", exc)
             return False
+
+    def edit_masks(self, jobs):
+        """One editor window with a tab for each chosen texture that has no mask yet."""
+        need = [index for index, ids in jobs if self.job_mask(ids) is None]
+        if not need:
+            return True
+        textures = [(self.groups[i][0][0].name, self.groups[i][0][0], self.edited_many.get(i)) for i in need]
+        try:
+            if len(textures) == 1:
+                chosen = select_mask(self.root, dds_resources(self.root), parent=self.window,
+                                     previous=textures[0][2], prefer=textures[0][1])
+                chosen = None if chosen is None else [chosen]
+            else:
+                chosen = select_mask(self.root, dds_resources(self.root), parent=self.window, textures=textures)
+            if chosen is not None:
+                self.edited_many.update(zip(need, chosen))
+                self.update_mode()
+            return chosen is not None
+        except (OSError, ValueError, RuntimeError, NotImplementedError, Image.DecompressionBombError) as exc:
+            self.error("마스크 편집", exc)
+            return False
+
+    def plan_textures(self, ini, jobs):
+        """One plan that connects each texture with its own mask, or None if a mask is still missing."""
+        if any(i not in self.edited_many for i, ids in jobs if self.job_mask(ids) is None) and not self.edit_masks(jobs):
+            self.message.set("편집을 마친 뒤 미리보기를 열 수 있습니다.")
+            return None
+        plan = None
+        for index, ids in jobs:
+            existing = self.job_mask(ids)
+            payload = (prepare_mask(self.root, source=existing) if existing is not None else
+                       selection_payload(self.edited_many[index].mask, "mask"))
+            plan = make_plan(self.root, ini, ids, payload,
+                             mask_name=self.mask_name.get().strip() or "OilSkin_Body_Mask.dds",
+                             mask_source=existing, panel_name=self.panel_name.get().strip() or None, after=plan)
+        return plan
 
     def error(self, title, exc):
         hint, context = install_warning(title, exc)
@@ -841,42 +1093,49 @@ class InstallWindow:
                 raise ValueError("목록을 연 뒤 INI가 변경됐습니다. 적용할 부위를 다시 선택하세요.")
             self.message.set("미리보기를 준비하고 있습니다…")
             self.window.update_idletasks()
-            if self.mode.get() == "file":
-                path = (self.root / self.source.get().strip()).resolve(strict=True)
-                stat = path.stat()
-                mask = prepare_mask(self.root, source=path)
-                self.source_stamp = (path, stat.st_size, stat.st_mtime_ns)
-            elif self.mode.get() == "edit":
-                if self.edited is None and not self.edit_mask():
-                    self.message.set("편집을 마친 뒤 미리보기를 열 수 있습니다.")
-                    return
-                mask = selection_payload(self.edited.mask, self.effect.get())
-            else:
-                mask = prepare_mask(self.root, effect=self.effect.get())
+            jobs = self.texture_jobs()
             skipped = set()
-            chosen = set(self.checked)
-            reason = ""
-            while chosen:
-                try:
-                    plan = make_plan(self.root, ini, sorted(chosen), mask,
-                                     mask_name=self.mask_name.get().strip() or "OilSkin_Body_Mask.dds",
-                                     effect=self.effect.get(), normal_key=self.normal_key.get().strip(),
-                                     normal_intensity=20 if self.effect.get() == "mask" else self.noise_value(),
-                                     mask_source=self.source_stamp[0] if self.source_stamp else None,
-                                     panel_name=self.panel_name.get().strip() or None)
-                    break
-                except NormalPartsError as exc:
-                    if ini.read_bytes() != self.shown_bytes:
-                        self.load_draws()
-                        raise ValueError("목록을 연 뒤 INI가 변경됐습니다. 적용할 부위를 다시 선택하세요.") from None
-                    rejected = {p.draw_id for p in exc.issues}
-                    if not rejected or not rejected.issubset(chosen):
-                        raise RuntimeError("적용할 부위를 다시 선택하세요.") from None
-                    reason = reason or exc.issues[0].reason
-                    skipped.update(rejected)
-                    chosen.difference_update(rejected)
+            if len(jobs) > 1:
+                plan = self.plan_textures(ini, jobs)
+                if plan is None:
+                    return
             else:
-                return self.no_normal_parts(len(skipped), reason)
+                if self.mode.get() == "file":
+                    path = (self.root / self.source.get().strip()).resolve(strict=True)
+                    stat = path.stat()
+                    mask = prepare_mask(self.root, source=path)
+                    self.source_stamp = (path, stat.st_size, stat.st_mtime_ns)
+                elif self.mode.get() == "edit":
+                    if self.edited is None and not self.edit_mask():
+                        self.message.set("편집을 마친 뒤 미리보기를 열 수 있습니다.")
+                        return
+                    mask = selection_payload(self.edited.mask, self.effect.get())
+                else:
+                    mask = prepare_mask(self.root, effect=self.effect.get())
+                skipped = set()
+                chosen = set(self.checked)
+                reason = ""
+                while chosen:
+                    try:
+                        plan = make_plan(self.root, ini, sorted(chosen), mask,
+                                         mask_name=self.mask_name.get().strip() or "OilSkin_Body_Mask.dds",
+                                         effect=self.effect.get(), normal_key=self.normal_key.get().strip(),
+                                         normal_intensity=20 if self.effect.get() == "mask" else self.noise_value(),
+                                         mask_source=self.source_stamp[0] if self.source_stamp else None,
+                                         panel_name=self.panel_name.get().strip() or None)
+                        break
+                    except NormalPartsError as exc:
+                        if ini.read_bytes() != self.shown_bytes:
+                            self.load_draws()
+                            raise ValueError("목록을 연 뒤 INI가 변경됐습니다. 적용할 부위를 다시 선택하세요.") from None
+                        rejected = {p.draw_id for p in exc.issues}
+                        if not rejected or not rejected.issubset(chosen):
+                            raise RuntimeError("적용할 부위를 다시 선택하세요.") from None
+                        reason = reason or exc.issues[0].reason
+                        skipped.update(rejected)
+                        chosen.difference_update(rejected)
+                else:
+                    return self.no_normal_parts(len(skipped), reason)
             if skipped:
                 self.checked = chosen
                 self.filter_rows()
@@ -913,10 +1172,14 @@ class InstallWindow:
 
     def show_plan(self, plan):
         self.review_layout = None
+        masks = plan.masks()
         tw, th = (138, 118) if plan.effect == "mask" else (90, 72)
+        tw = tw if len(masks) == 1 else min(330, 108 * len(masks))
         self.thumb.configure(width=tw, height=th)
         red = read_coverage(plan.payload)
         width, height = red.size
+        if len(masks) > 1:
+            red = mask_strip([read_coverage(data) for data in masks.values()], height=256)
         red.thumbnail((tw - 6, th - 6), Image.Resampling.LANCZOS)
         self.photo = ImageTk.PhotoImage(red, master=self.window)
         self.thumb.delete("all")
@@ -924,14 +1187,15 @@ class InstallWindow:
         ids = ", ".join(map(str, plan.draw_ids[:12]))
         if len(plan.draw_ids) > 12:
             ids = Message("{ids} 외 {extra}개", ids=ids, extra=len(plan.draw_ids) - 12)
-        action = "기존 DDS 사용" if plan.dds.exists() else "DDS 생성"
+        action = "기존 DDS 사용" if all(path.exists() for path in masks) else "DDS 생성"
         backup = ini_backup_path(plan.ini, plan.original, normal=plan.effect != "mask")
         if plan.effect == "mask":
             self.normal_compare.pack_forget()
             self.status.set("{width} × {height} px   ·   흰색 = 광택   ·   부위 ID {ids}\n"
                             "캐릭터 INI    {ini}\n{action}    {dds}\n원본 백업    {backup}",
                             width=width, height=height, ids=ids, ini=plan.ini.relative_to(self.root),
-                            action=Message(action), dds=plan.dds.relative_to(self.root), backup=backup.name)
+                            action=Message(action), backup=backup.name,
+                            dds=", ".join(str(path.relative_to(self.root)) for path in masks))
         else:
             summary = ("{width} × {height} px   ·   부위 ID {ids}   ·   {ini}\n"
                        "잔결 노말    {normals}\n원본 ↔ 잔결    {hotkey}")
@@ -981,8 +1245,12 @@ class InstallWindow:
     def expand_mask(self):
         if not self.plan:
             return
+        masks = self.plan.masks()
         red = read_coverage(self.plan.payload)
         title = tr("피부 마스크") if self.plan.effect == "normal" else self.plan.dds.name
+        if len(masks) > 1:
+            red = mask_strip([read_coverage(data) for data in masks.values()], height=min(2048, red.height))
+            title = " · ".join(path.name for path in masks)
         MaskViewer(self.window, title, red)
 
     def apply(self):
@@ -1009,9 +1277,22 @@ class InstallWindow:
                 backup, _ = rollback_preview(self.ini())
                 self.message.set("{name} 적용 완료 · 백업 {backup}\n게임에서 F10을 누르세요. 되돌리려면 ‘이 INI 복구…’를 누르세요.",
                                  name=name, backup=backup.name if backup else "—")
+                self.offer_next(name)
         except (OSError, ValueError, RuntimeError) as exc:
             self.invalidate()
             self.error("적용 실패", exc)
+
+    def offer_next(self, name):
+        """After an apply: check the skin textures of this INI that still have no gloss, and say so."""
+        rest = [i for i in self.skin_indexes if not any(d in self.hooked for d in self.groups[i][1])]
+        if not rest:
+            return
+        for index in rest:
+            self.checked.update(self.groups[index][1])
+        self.suggest_share()
+        self.texture_changed(rest[0])
+        self.message.set("{name} 적용 완료 · 게임에서 F10으로 확인하세요.\n아직 광택이 없는 피부 텍스처 {texture}을(를) 체크해 두었습니다. ‘다음 · 마스크 선택’으로 이어서 하세요.",
+                         name=name, texture=", ".join(self.groups[i][0][0].name for i in rest))
 
     def open_backup_folder(self):
         ini = self.ini()

@@ -383,10 +383,14 @@ def _conflicts(assigned, chosen):
 
 
 def _binding(section, entries, index, ranges):
+    """The ZZMI normal resources this draw can receive, and the slots to check.
+
+    Several names when a key picks one of them (a color swap, say: if $Color == 0 ... else ...).
+    The inserted lines compare each slot at run time, so only the bound one is replaced."""
     _flow(entries, section)
     tags = list(_branch_lines(entries))
     branch = next(arm for line, _, arm in tags if line == index)
-    current, bound, direct = None, None, {}
+    current, bound, direct = (), (), {}
     for line, code, arm in tags:
         if line >= index:
             break
@@ -398,10 +402,13 @@ def _binding(section, entries, index, ranges):
         ref = RESOURCE.fullmatch(rhs)
         name = ref[1] if ref else ""
         if target == ZZMI_NORMAL:
-            current = name if certain else None
+            # A branch of an if may or may not assign: keep every name this draw can see.
+            current = (name,) if certain else tuple(dict.fromkeys((*current, name))) if name else None
+            if current is not None and not all(current):
+                current = None
         elif target == "run" and rhs.casefold() == SET_TEXTURES:
             bound = current if certain else None
-            current = None  # SetTextures consumes the temporary ZZMI resource.
+            current = ()  # SetTextures consumes the temporary ZZMI resource.
             for slot in SLOTS:
                 direct.pop(slot, None)
         elif SLOT.fullmatch(target):
@@ -418,16 +425,16 @@ def _binding(section, entries, index, ranges):
         return bound, SLOTS
     if not bound and len(direct) == 1 and all(direct.values()):
         slot, name = next(iter(direct.items()))
-        return name, (slot,)
+        return (name,), (slot,)
     raise _UnavailableNormal(oilskin_i18n.Message("원본 노말을 하나로 확인할 수 없습니다."))
 
 
 def _called_binding(uses, ini, row):
     """The ZZMI normal assigned by the section that runs this draw's command list."""
     use = uses.get((ini, row.line)) if row else None
-    if not use or len(use.normals) != 1:
+    if not use or not use.normals:
         raise _UnavailableNormal(oilskin_i18n.Message("원본 노말을 하나로 확인할 수 없습니다."))
-    return next(iter(use.normals)), SLOTS
+    return tuple(sorted(use.normals)), SLOTS
 
 
 def _source(ini, root, resource, starts, ranges):
@@ -439,7 +446,10 @@ def _source(ini, root, resource, starts, ranges):
         raise _UnavailableNormal(oilskin_i18n.Message("단일 노말 DDS를 지정하는 리소스가 아닙니다 ({resource}).", resource=resource))
     value = Path(values[0].replace("\\", "/"))
     path = (ini.parent / value).resolve()
-    if value.is_absolute() or not path.is_relative_to(root) or path.suffix.casefold() != ".dds":
+    if value.suffix.casefold() != ".dds":
+        # Some mods load JPG or PNG normals. The detail is made from DDS only.
+        raise _UnavailableNormal(oilskin_i18n.Message("노말맵이 DDS가 아니라서 잔결을 만들 수 없습니다 ({file}).", file=values[0]))
+    if value.is_absolute() or not path.is_relative_to(root):
         raise _error("노말 DDS를 모드 폴더 안에서 찾을 수 없습니다.", "Normal DDS missing or outside the mod folder.",
                      resource)
     if not path.is_file():
@@ -533,38 +543,40 @@ def build_normal_plan(ini, draw_ids, mask, key=DEFAULT_NORMAL_KEY, *, ini_bytes=
                     from oilskin_flow import analyze
                     uses = analyze(root)
                 original, slots = _called_binding(uses, ini, row)
-            path = _source(ini, root, original, starts, ranges)
+            paths = tuple(_source(ini, root, name, starts, ranges) for name in original)
         except _UnavailableNormal as exc:
             issues.append(NormalPartIssue(ordinal, row.label if row else "", row.section if row else section,
                                           row.line if row else index + 1, exc.args[0]))
             continue
-        selected[ordinal] = index, original, slots, path
+        selected[ordinal] = index, original, slots, paths
     if issues:
         raise NormalPartsError(issues, selected)
 
     before, after, names_for = {}, {}, {}
     declarations = []
-    for index, original, slots, path in selected.values():
-        if path not in names_for:
-            token = hashlib.sha256((ini.name.casefold() + "/" + path.relative_to(root).as_posix().casefold()).encode()).hexdigest()[:10]
-            detail = f"ResourceOilSkinDetailNormal{token}"
-            filename = f"OilSkin_DetailNormal_{token}.dds"
-            if detail.casefold() in starts or (ini.parent / filename).resolve() == path:
-                raise _error("출력 리소스가 기존 노말과 겹칩니다.", "The output would collide with an existing resource.", filename)
-            source = path.read_bytes()
-            inputs[path] = hashlib.sha256(source).hexdigest()
-            try:
-                _, _, mips = _dds_layout(source)
-                require_game_size(*mips[0][2:])
-                files[filename] = make_detail(source, mask, intensity)
-            except (ValueError, OSError) as exc:
-                raise ValueError(f"{path.name}: {exc}") from exc
-            declarations.extend(("", f"[{detail}]", f"filename = {filename}"))
-            names_for[path] = detail
-            sources[filename] = path
-        detail = names_for[path]
-        before[index] = [f"{VISIBLE} = 1"] + _apply_lines(original, detail, slots, restore=False)
-        after[index] = _apply_lines(original, detail, slots, restore=True)
+    for index, originals, slots, paths in selected.values():
+        for original, path in zip(originals, paths):
+            if path not in names_for:
+                token = hashlib.sha256((ini.name.casefold() + "/" + path.relative_to(root).as_posix().casefold()).encode()).hexdigest()[:10]
+                detail = f"ResourceOilSkinDetailNormal{token}"
+                filename = f"OilSkin_DetailNormal_{token}.dds"
+                if detail.casefold() in starts or (ini.parent / filename).resolve() == path:
+                    raise _error("출력 리소스가 기존 노말과 겹칩니다.", "The output would collide with an existing resource.", filename)
+                source = path.read_bytes()
+                inputs[path] = hashlib.sha256(source).hexdigest()
+                try:
+                    _, _, mips = _dds_layout(source)
+                    require_game_size(*mips[0][2:])
+                    files[filename] = make_detail(source, mask, intensity)
+                except (ValueError, OSError) as exc:
+                    raise ValueError(f"{path.name}: {exc}") from exc
+                declarations.extend(("", f"[{detail}]", f"filename = {filename}"))
+                names_for[path] = detail
+                sources[filename] = path
+        pairs = [(original, names_for[path]) for original, path in zip(originals, paths)]
+        before[index] = [f"{VISIBLE} = 1"] + [line for original, detail in pairs
+                                                 for line in _apply_lines(original, detail, slots, restore=False)]
+        after[index] = [line for original, detail in pairs for line in _apply_lines(original, detail, slots, restore=True)]
     footer = []
     for header, body in (("Constants", [f"global persist {STATE} = 0", f"global {VISIBLE} = 0"]),
                          ("Present", [f"post {VISIBLE} = 0"])):
