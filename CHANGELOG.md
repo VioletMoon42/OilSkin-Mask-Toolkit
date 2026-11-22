@@ -3,6 +3,18 @@
 창 제목과 `Apply_OilSkin_Mod.py --version`에서 지금 쓰는 버전을 확인할 수 있습니다.
 The window title and `Apply_OilSkin_Mod.py --version` show the version in use.
 
+## 3.3.1 · 2026-11-23
+
+### 한국어
+
+- **1번 탭의 텍스처를 섬네일 카드로 보여 줍니다.** 텍스처마다 정사각형 그림이 붙어 한 줄에 6개까지 나오고, 카드 아래에 이름·부위 수·피부 후보 표시가 붙습니다. 같은 그림의 사본이 더 있으면 `+N`으로 알려 줍니다. 이름만으로 고르기 어렵던 텍스처를 눈으로 보고 고를 수 있습니다.
+- 카드가 들어갈 수 있게 창 크기를 980×760으로 늘렸습니다.
+
+### English
+
+- **Tab 1 shows textures as picture cards.** Each texture gets a square picture, up to six in a row, with its name, part count and skin-candidate mark below. Copies of the same picture are shown as `+N`. You can pick textures by looking at them instead of reading names.
+- The window is 980×760 so the cards fit.
+
 ## 3.3.0 · 2026-11-23
 
 3.2.1은 따로 배포하지 않고 3.3.0에 들어 있습니다. · 3.2.1 was not released on its own; it is part of 3.3.0.

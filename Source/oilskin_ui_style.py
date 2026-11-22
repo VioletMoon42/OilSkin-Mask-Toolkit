@@ -97,6 +97,8 @@ def configure_window(window, width, height, minimum=(700, 490)):
                     background="#e5eee9", foreground=ink, bordercolor="#bbc9c3", font=("Malgun Gothic",10))
     style.map("Selected.Toolbutton", background=[("selected", "#cbe8da"), ("active", "#e6f2eb")],
               foreground=[("selected","#103e32")], bordercolor=[("selected","#42836e")])
+    # Texture cards on tab 1: a square picture over the name, parts and tag.
+    style.configure("Texture.Selected.Toolbutton", padding=(6, 6), justify="center")
     for name, selected in (("AddAction.Toolbutton", "#14634c"), ("EraseAction.Toolbutton", "#88384c")):
         style.configure(name, anchor="center", font=("Malgun Gothic", 10, "bold"), padding=(5, 5),
                         relief="solid", borderwidth=1, bordercolor="#a5b8ae", background="#f3f6f4",

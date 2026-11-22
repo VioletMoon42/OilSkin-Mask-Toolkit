@@ -32,6 +32,15 @@ SKIN_NAME = re.compile("|".join(("body", "torso", "leg", "skin", "upper", "lower
 NOT_SKIN = re.compile(r"hair|face|eye|weapon|cloth|dress", re.IGNORECASE)
 
 
+CARD_COLUMNS, CARD_THUMB = 6, 138   # texture cards on tab 1: one row (six at most), square picture size
+
+
+def short_name(name, limit=18):
+    """A texture name that fits under its card: the start and the distinctive end (BodyADiffuse)."""
+    stem = Path(name).stem
+    return stem if len(stem) <= limit else stem[:limit - 13] + "…" + stem[-12:]
+
+
 def skin_candidate(files):
     name = files[0].stem
     return bool(SKIN_NAME.search(name)) and not NOT_SKIN.search(name)
@@ -187,7 +196,7 @@ class InstallWindow:
         self.mask_hint = self.ui.var()
         self.message = self.ui.var()
         self.status = self.ui.var()
-        configure_window(window, 940, 670)
+        configure_window(window, 980, 760)
 
         header = ttk.Frame(window, style="Header.TFrame", padding=(18, 9))
         header.pack(fill="x")
@@ -283,7 +292,8 @@ class InstallWindow:
         ttk.Label(picker, textvariable=self.group_hint, style="SurfaceHint.TLabel").grid(row=1, column=0, sticky="w", pady=(1, 6))
         self.group_buttons = ttk.Frame(picker, style="Surface.TFrame")
         self.group_buttons.grid(row=2, column=0, sticky="ew")
-        self.group_buttons.columnconfigure(0, weight=1)
+        for column in range(CARD_COLUMNS):
+            self.group_buttons.columnconfigure(column, weight=1, uniform="texture")
         self.share_mask = tk.BooleanVar(page, False)
         self.share_check = ttk.Checkbutton(picker, variable=self.share_mask, command=self.selection_changed,
                                            textvariable=self.ui.var("같은 아틀라스 배치면 마스크 하나로 (모든 텍스처에 같은 마스크)"),
@@ -707,6 +717,7 @@ class InstallWindow:
             button.destroy()
         self.group_labels = []
         self.group_vars = []
+        self.group_photos = []   # keep the thumbnails alive while the buttons show them
         for index, (files, ids) in enumerate(self.groups[:6]):
             label = (tr("{name} 외 텍스처 {more}개 · 부위 {count}개", name=files[0].name, more=len(files) - 1, count=len(ids))
                      if len(files) > 1 else tr("{name} · 부위 {count}개", name=files[0].name, count=len(ids)))
@@ -717,9 +728,18 @@ class InstallWindow:
             self.group_labels.append(label)
             var = tk.BooleanVar(self.group_buttons, bool(ids) and set(ids) <= self.checked)
             self.group_vars.append(var)
-            ttk.Checkbutton(self.group_buttons, text=label, variable=var, style="Selected.Toolbutton",
+            photo = self.thumbnail(files[0], CARD_THUMB)
+            self.group_photos.append(photo)
+            card = short_name(files[0].name) + "\n" + tr("부위 {count}개", count=len(ids))
+            if len(files) > 1:
+                card += f" · +{len(files) - 1}"   # more textures drawn with the same parts
+            if label != label.split("  ·  ")[0]:
+                card += "\n" + label.split("  ·  ")[-1]
+            ttk.Checkbutton(self.group_buttons, text=card, variable=var, style="Texture.Selected.Toolbutton",
+                            image=photo, compound="top",
                             command=lambda index=index: self.toggle_group(index)
-                            ).grid(row=index, column=0, sticky="ew", pady=(0, 3))
+                            ).grid(row=index // CARD_COLUMNS, column=index % CARD_COLUMNS, sticky="nsew",
+                                   padx=(0, 6), pady=(0, 6))
         self.group_hint.set("텍스처를 여러 개 고를 수 있습니다. 텍스처마다 마스크를 따로 만듭니다" if self.groups else
                             "텍스처 연결을 읽지 못했습니다. 아래 목록에서 직접 체크하세요." if self.rows else
                             "INI를 열면 이 모드의 텍스처가 여기에 표시됩니다.")
@@ -797,6 +817,17 @@ class InstallWindow:
             except (OSError, ValueError, SyntaxError, NotImplementedError, Image.DecompressionBombError):
                 self.pictures[key] = None
         return self.pictures[key]
+
+    def thumbnail(self, path, size):
+        """A small picture of a texture for its button. An unreadable texture gets an empty square,
+        so that the names still line up."""
+        picture = self.picture(path)
+        cell = Image.new("RGBA", (size, size))
+        if picture is not None:
+            small = picture[1].convert("RGB")   # many diffuse maps keep other data in alpha
+            small.thumbnail((size, size), Image.Resampling.BOX)
+            cell.paste(small, ((size - small.width) // 2, (size - small.height) // 2))
+        return ImageTk.PhotoImage(cell, master=self.window)
 
     def similarity(self, first, second):
         """How much of two textures is the same picture, 0 to 1 (compared at a small size)."""

@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
-__version__ = "3.3.0"  # Shown in window titles, --version and error reports.
+__version__ = "3.3.1"  # Shown in window titles, --version and error reports.
 
 
 def _preference_path():
@@ -492,6 +492,8 @@ ENGLISH = {
         'The normal map is not a DDS, so skin detail cannot be made from it ({file}).',
     '{name} 적용 완료 · 게임에서 F10으로 확인하세요.\n아직 광택이 없는 피부 텍스처 {texture}을(를) 체크해 두었습니다. ‘다음 · 마스크 선택’으로 이어서 하세요.':
         '{name} applied · Press F10 in game to check it.\nSkin textures without gloss yet are checked: {texture}. Continue with ‘Next · Choose mask’.',
+    '부위 {count}개':
+        '{count} part(s)',
 }
 
 
@@ -1092,4 +1094,6 @@ CHINESE = {
         '法线贴图不是 DDS，无法制作细纹法线（{file}）。',
     '{name} 적용 완료 · 게임에서 F10으로 확인하세요.\n아직 광택이 없는 피부 텍스처 {texture}을(를) 체크해 두었습니다. ‘다음 · 마스크 선택’으로 이어서 하세요.':
         '{name} 已应用 · 请在游戏中按 F10 确认。\n尚无光泽的皮肤贴图已勾选：{texture}。请点击“下一步 · 选择遮罩”继续。',
+    '부위 {count}개':
+        '{count} 个部位',
 }

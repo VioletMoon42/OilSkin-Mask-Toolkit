@@ -17,7 +17,7 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 FOLDER = {"ko": "KO", "en": "EN", "zh": "ZH-CN"}
-INSTALLER, EDITOR = (980, 650), (1120, 770)
+INSTALLER, EDITOR = (980, 760), (1120, 770)
 
 
 def main():

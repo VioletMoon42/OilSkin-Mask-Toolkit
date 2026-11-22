@@ -1,5 +1,5 @@
 ﻿OilSkin 3.3 변경점
-OilSkin 마스크 툴킷 3.3.0 (2026-11-23) · 공용 FX는 3.2 그대로(KatMatcapFX_v12 + ZZZOilSkin 3.2)
+OilSkin 마스크 툴킷 3.3.1 (2026-11-23) · 공용 FX는 3.2 그대로(KatMatcapFX_v12 + ZZZOilSkin 3.2)
 
 이 문서는 직접 모드를 고치거나 AI로 작업하는 분을 위한 자세한 기록입니다.
 쓰는 법만 필요하면 README_KO.md의 '내 캐릭터에 처음 연결하기'와 '문제 해결'을 보세요.
@@ -85,3 +85,13 @@ OilSkin 마스크 툴킷 3.3.0 (2026-11-23) · 공용 FX는 3.2 그대로(KatMat
 - Source/oilskin_mod_install.py: make_plan(after=…), Plan.more·parts·masks()
 - Source/oilskin_install_files.py: commit_pair(more=…), commit_under_normal(more=…)
 - Source/oilskin_normal.py: _binding·_called_binding(노말 후보 여러 개), _source(JPG 안내)
+
+3.3.1 추가 (2026-11-23)
+------------------------------------------------------------------------
+- 1번 탭의 텍스처 체크 버튼을 섬네일 카드로 바꿨습니다.
+  정사각형 그림(138px)이 한 줄에 6개까지 나오고, 아래에 이름(앞부분…끝 12자),
+  '부위 N개', 같은 그림 사본 수(+N), 피부 후보·광택 있음 표시가 붙습니다.
+- 그림은 비교용으로 읽어 둔 640px 사본에서 만들므로 DDS를 다시 읽지 않습니다.
+  읽을 수 없는 형식은 빈 칸으로 나옵니다.
+- 창 크기 940×670 → 980×760.
+- 동작(체크·마스크·적용·복구)은 3.3.0과 같습니다.
