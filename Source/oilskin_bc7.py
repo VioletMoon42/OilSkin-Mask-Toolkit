@@ -276,21 +276,3 @@ def require_game_size(width, height):
     """Validate the top mip only. Subsequent levels may be smaller than a BC block."""
     if min(width, height) < 1 or width % 4 or height % 4:
         raise ValueError(f"BC7 textures for the game require a width and height divisible by 4; got {width} x {height}.")
-
-
-def encode_dds(levels, *, srgb=False, alpha_mode=0):
-    """Encode supplied mip levels. Color conversion and mip filtering belong to the caller."""
-    payload = bytearray()
-    count = 0
-    for level in levels:
-        rgba = _rgba(level)
-        height, width = rgba.shape[:2]
-        if count == 0:
-            base = width, height
-        elif (width,height) != (max(1,base[0] >> count),max(1,base[1] >> count)):
-            raise ValueError("Invalid BC7 mip chain.")
-        payload.extend(encode_blocks(rgba))
-        count += 1
-    if not count:
-        raise ValueError("A BC7 texture requires at least one level.")
-    return dds_header(*base,count,srgb=srgb,alpha_mode=alpha_mode)+payload

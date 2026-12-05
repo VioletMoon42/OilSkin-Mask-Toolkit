@@ -75,21 +75,37 @@ def _decode(data):
     raise ValueError("Unable to preserve INI encoding.")
 
 
+_HOOK_BEGIN = re.compile(r"run\s*=\s*commandlistoilskinmasktk([0-9a-f]{16})begin(\d*)")
+
+
+def _hook_begins(codes):
+    """(line index, token, mask number) of each gloss Begin call. codes are lines without comments."""
+    for index, code in enumerate(codes):
+        hook = _HOOK_BEGIN.fullmatch(code.casefold())
+        if hook:
+            yield index, hook[1], int(hook[2] or 1)
+
+
+def _reach(index, count):
+    """Line indexes after index that belong to its hook. A detail-normal layer puts its own lines
+    between the hook, the draw and the End call, so the draw need not be the next line."""
+    return range(index + 1, min(index + 80, count))
+
+
+def _next_draw(codes, index):
+    return next((i for i in _reach(index, len(codes)) if DRAW.fullmatch(codes[i])), None)
+
+
 def hooked_lines(source):
     """1-based line numbers of the draws that already run this toolkit's gloss hook."""
-    begin = re.compile(r"run\s*=\s*commandlistoilskinmasktk([0-9a-f]{16})begin\d*")
-    lines = [_code(line) for line in _lines(_decode(source)[2])]
+    codes = [_code(line) for line in _lines(_decode(source)[2])]
     found = set()
-    for start, code in enumerate(lines):
-        hook = begin.fullmatch(code.casefold())
-        if not hook:
-            continue
-        end = re.compile(rf"run\s*=\s*commandlistoilskinmasktk{hook[1]}end")
-        # A detail-normal layer puts its own lines between the hook and the draw.
-        for index in range(start + 1, min(start + 80, len(lines))):
-            if DRAW.fullmatch(lines[index]):
+    for start, token, _ in _hook_begins(codes):
+        end = re.compile(rf"run\s*=\s*commandlistoilskinmasktk{token}end")
+        for index in _reach(start, len(codes)):
+            if DRAW.fullmatch(codes[index]):
                 found.add(index + 1)
-            elif end.fullmatch(lines[index].casefold()):
+            elif end.fullmatch(codes[index].casefold()):
                 break
     return found
 
@@ -100,6 +116,16 @@ def _code(line):
 
 def _eol(line, default):
     return "\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else "\r" if line.endswith("\r") else default
+
+
+def _newline(lines):
+    """The INI's own line ending: that of its first ended line, or CRLF."""
+    return next((_eol(line, "\n") for line in lines if line.endswith(("\r", "\n"))), "\r\n")
+
+
+def _indent(line):
+    """The spaces and tabs a line starts with."""
+    return line[:len(line) - len(line.lstrip(" \t"))]
 
 
 def _names(token, number=1):
@@ -136,26 +162,30 @@ _BLOCK_MASK = re.compile(r"filename\s*=\s*(.+)")
 
 def hooked_masks(source):
     """{1-based draw line: mask filename} for draws hooked by this INI's managed block."""
-    masks = block_masks(source)
-    lines = [_code(line) for line in _lines(_decode(source)[2])]
-    begin = re.compile(r"run\s*=\s*commandlistoilskinmasktk[0-9a-f]{16}begin(\d*)")
+    lines = _lines(_decode(source)[2])
+    masks = _block_masks(lines)
+    codes = [_code(line) for line in lines]
     found = {}
-    for start, code in enumerate(lines):
-        hook = begin.fullmatch(code.casefold())
-        if not hook:
-            continue
-        number = int(hook[1] or 1)
-        for index in range(start + 1, min(start + 80, len(lines))):
-            if DRAW.fullmatch(lines[index]):
-                if number <= len(masks):
-                    found[index + 1] = masks[number - 1]
-                break
+    for start, _, number in _hook_begins(codes):
+        draw = _next_draw(codes, start)
+        if draw is not None and number <= len(masks):
+            found[draw + 1] = masks[number - 1]
     return found
+
+
+def hooked_mask_paths(ini, source):
+    """{1-based draw line: mask path} for draws hooked by this INI's managed block; the INI's
+    backslash names resolved against its folder."""
+    folder = Path(ini).parent
+    return {line: folder / name.replace("\\", "/") for line, name in hooked_masks(source).items()}
 
 
 def block_masks(source):
     """The mask filenames (INI-relative, in order) of this INI's managed block, or []."""
-    lines = _lines(_decode(source)[2])
+    return _block_masks(_lines(_decode(source)[2]))
+
+
+def _block_masks(lines):
     markers = [i for i, line in enumerate(lines) if line.strip().startswith(MARK)]
     if len(markers) != 2:
         return []
@@ -187,18 +217,30 @@ def _sections(lines):
     return starts, ranges, namespace
 
 
+def _conditional(code):
+    """The kind of a conditional line of code: "if", "elif" (also "else if"), "else", "endif", or None."""
+    code = code.casefold()
+    if re.match(r"if(?:\s|\()", code):
+        return "if"
+    if code == "else":
+        return "else"
+    if re.match(r"(?:elif|else\s+if)(?:\s|\()", code):
+        return "elif"
+    return "endif" if code == "endif" else None
+
+
 def _flow(lines, section):
     # Refuse ambiguous branches before inserting a command on either side of a draw.
     branches = []
     for line, original in lines:
-        code = original.casefold()
-        if re.match(r"if(?:\s|\()", code):
+        kind = _conditional(original)
+        if kind == "if":
             branches.append(False)
-        elif code == "else" or re.match(r"(?:elif|else\s+if)(?:\s|\()", code):
+        elif kind in ("else", "elif"):
             if not branches or branches[-1]:
                 raise ValueError(f"Unexpected conditional at line {line + 1} in [{section}].")
-            branches[-1] = code == "else"
-        elif code == "endif":
+            branches[-1] = kind == "else"
+        elif kind == "endif":
             if not branches:
                 raise ValueError(f"Unexpected endif at line {line + 1} in [{section}].")
             branches.pop()
@@ -210,18 +252,45 @@ def _branch_lines(entries):
     """Tag commands by their enclosing if and arm so exclusive arms do not collide."""
     stack = []
     for number, code in entries:
-        command = code.casefold()
-        if re.match(r"if(?:\s|\()", command):
+        kind = _conditional(code)
+        if kind == "if":
             stack.append((number, 0))
-        elif command == "else" or re.match(r"(?:elif|else\s+if)(?:\s|\()", command):
+        elif kind in ("else", "elif"):
             if stack:
                 first, arm = stack[-1]
                 stack[-1] = (first, arm + 1)
-        elif command == "endif":
+        elif kind == "endif":
             if stack:
                 stack.pop()
         elif code:
             yield number, code, tuple(stack)
+
+
+def marked_block(lines, mark):
+    """(first, last, token) of the begin/end marker pair that starts with mark, or None when no line
+    has the mark. Raises ValueError unless the marks are exactly one "begin TOKEN" … "end TOKEN" pair."""
+    marks = [i for i, line in enumerate(lines) if line.strip().startswith(mark)]
+    if not marks:
+        return None
+    begin = re.fullmatch(re.escape(mark) + r"begin ([0-9A-F]{16})", lines[marks[0]].strip()) if len(marks) == 2 else None
+    if not begin or lines[marks[1]].strip() != f"{mark}end {begin[1]}":
+        raise ValueError(f"Expected one pair of {mark.strip()!r} lines.")
+    return marks[0], marks[1], begin[1]
+
+
+def mod_files(root, suffixes=(".ini",)):
+    """Files of a mod folder ending in one of suffixes (lower case), in a stable order.
+
+    Skips files and folders whose name starts with "disabled" (3DMigoto's off switch) and does not
+    follow folder symlinks or junctions.
+    """
+    for directory, folders, files in os.walk(root):
+        parent = Path(directory)
+        folders[:] = sorted(name for name in folders if not name.casefold().startswith("disabled")
+                            and not (parent / name).is_symlink() and not (parent / name).is_junction())
+        for name in sorted(files):
+            if name.casefold().endswith(suffixes) and not name.casefold().startswith("disabled"):
+                yield parent / name
 
 
 def _siblings(root, ini):
@@ -230,19 +299,13 @@ def _siblings(root, ini):
     root = Path(root).resolve(strict=True)
     if not root.is_dir() or not ini.is_relative_to(root):
         raise ValueError("Target INI is outside the selected mod root.")
-    for directory, folders, files in os.walk(root):
-        parent = Path(directory)
-        folders[:] = sorted(name for name in folders if not name.casefold().startswith("disabled")
-                            and not (parent / name).is_symlink() and not (parent / name).is_junction())
-        for name in sorted(files):
-            if name.casefold().startswith("disabled") or not name.casefold().endswith(".ini"):
-                continue
-            candidate = (parent / name).resolve()
-            if candidate == ini or not candidate.is_relative_to(root):
-                continue
-            _, _, text = _decode(candidate.read_bytes())
-            _, ranges, namespace = _sections(_lines(text))
-            yield candidate, namespace, ranges
+    for path in mod_files(root):
+        candidate = path.resolve()
+        if candidate == ini or not candidate.is_relative_to(root):
+            continue
+        _, _, text = _decode(candidate.read_bytes())
+        _, ranges, namespace = _sections(_lines(text))
+        yield candidate, namespace, ranges
 
 
 def _check_fx(ini, ranges, namespace, positions, allowed, mod_root):
@@ -380,19 +443,16 @@ def plan_ini(ini, source, selected_draws, mask, *, mod_root=None, slot=None):
     for section in selected:
         _flow(ranges[section], section)
 
-    markers = [(i, line.strip()) for i, line in enumerate(lines) if line.strip().startswith(MARK)]
+    markers = [i for i, line in enumerate(lines) if line.strip().startswith(MARK)]
     if markers:
         error = ExistingHookError("managed", ini, "Existing managed hooks differ from this selection or mask path. "
                                   "Check the earlier installation before changing gloss.",
-                                  line=markers[0][0] + 1)
-        if len(markers) != 2:
-            raise error
-        first, last = markers[0][0], markers[1][0]
-        match = re.fullmatch(re.escape(MARK) + r"begin ([0-9A-F]{16})", markers[0][1])
-        if not match:
-            raise error
-        token = match[1]
-        masks = block_masks(source)
+                                  line=markers[0] + 1)
+        try:
+            first, last, token = marked_block(lines, MARK)
+        except ValueError:
+            raise error from None
+        masks = _block_masks(lines)
         if not masks or [line.rstrip("\r\n") for line in lines[first:last + 1]] != _definitions(token, *masks):
             raise error
         for number in range(1, len(masks) + 1):
@@ -408,14 +468,14 @@ def plan_ini(ini, source, selected_draws, mask, *, mod_root=None, slot=None):
             block = _definitions(token, *masks, relative)
         else:
             block = None
-        any_begin = re.compile(rf"run = commandlistoilskinmasktk{token.casefold()}begin\d*")
-        begins = {i for i, line in enumerate(lines) if any_begin.fullmatch(re.sub(r"\s*=\s*", " = ", _code(line)).casefold())}
-        ends = {i for i, line in enumerate(lines) if _code(line).casefold() == f"run = {end}".casefold()}
+        codes = [_code(line) for line in lines]
+        begins = {i for i, found, _ in _hook_begins(codes) if found == token.casefold()}
+        ends = {i for i, code in enumerate(codes) if code.casefold() == f"run = {end}".casefold()}
         # Begin, the draw, End. A detail-normal layer may put its own lines on either side of the draw.
         hooked, closed = set(), set()
         for b in begins:
-            draw = next((i for i in range(b + 1, min(b + 80, len(lines))) if DRAW.fullmatch(_code(lines[i]))), None)
-            close = next((i for i in range(draw + 1, min(draw + 80, len(lines))) if i in ends), None) if draw is not None else None
+            draw = _next_draw(codes, b)
+            close = next((i for i in _reach(draw, len(lines)) if i in ends), None) if draw is not None else None
             if close is None or any(i in begins for i in range(b + 1, close)):
                 raise error
             hooked.add(draw)
@@ -445,13 +505,13 @@ def plan_ini(ini, source, selected_draws, mask, *, mod_root=None, slot=None):
         if any(name.casefold() in text.casefold() for name in (resource, begin, end)):
             raise ValueError("Generated INI names are already in use. Review the existing patch.")
         definitions = _definitions(token, relative)
-    newline = next((_eol(line, "\n") for line in lines if line.endswith(("\r", "\n"))), "\r\n")
+    newline = _newline(lines)
     output = []
     for pos, line in enumerate(lines):
         if pos not in positions:
             output.append(line)
             continue
-        indent = line[:len(line) - len(line.lstrip(" \t"))]
+        indent = _indent(line)
         ending = _eol(line, newline)
         output.extend((indent + "run = " + begin + ending, line))
         if not line.endswith(("\r", "\n")):

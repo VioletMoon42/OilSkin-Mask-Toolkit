@@ -28,7 +28,7 @@ A Python tool that links the **OilSkin gloss** effect to ZZZ (ZZMI) character mo
 | `Source/` | 툴킷 코드 |
 | `Docs/` | 자세한 사용법, 피부 잔결 노말 안내, 가이드 그림(한·영·중) |
 | `Examples/` | 주연 비키니 v1용 예제 마스크 미리보기 |
-| `tests/` | 자동 검사 (`python -m unittest discover tests`) |
+| `tests/` | 자동 검사 (`python -m unittest discover tests`, 창 없이 돌리려면 `python tests/run_hidden.py`) |
 | `guide_artwork/` | 가이드 그림·빠른 가이드 사이트를 만드는 제작자용 스크립트 |
 
 - 예제 DDS(`Examples/ZhuYuan_Bikini_v1/OilSkin_Body_Mask.dds`)는 다른 제작자의 모드를 바탕으로 해서 이 저장소와 Releases ZIP에는 넣지 않았습니다. 문서 속 예제 DDS 링크는 나히다 배포본에서만 열립니다.

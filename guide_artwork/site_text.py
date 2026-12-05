@@ -1,4 +1,4 @@
-"""Copy for the quick guide site, in Korean, English and Simplified Chinese.
+﻿"""Copy for the quick guide site, in Korean, English and Simplified Chinese.
 
 Button names follow the toolkit's own labels (Source/oilskin_i18n.py).
 Inline marks: **bold**, `code`, [text](https://link).

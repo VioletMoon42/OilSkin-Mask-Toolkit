@@ -1,7 +1,7 @@
 """Remove this toolkit's own INI lines from an INI that was edited after installation."""
 import re
 
-from oilskin_ini_patch import HEADER, MARK, _code, _decode, _lines
+from oilskin_ini_patch import HEADER, MARK, _code, _decode, _lines, marked_block
 
 
 _IF = re.compile(r"if(?:\s|\()")
@@ -28,19 +28,21 @@ def _section(line):
     return heading[1].strip().casefold() if heading else None
 
 
+def _block(lines, mark):
+    try:
+        return marked_block(lines, mark)
+    except ValueError:
+        raise _unclear() from None
+
+
 def _drop_mask(lines):
-    markers = [i for i, line in enumerate(lines) if line.strip().startswith(MARK)]
-    if not markers:
+    block = _block(lines, MARK)
+    if block is None:
         if any("oilskinmasktk" in _code(line).casefold() for line in lines):
             raise _unclear()
         return lines
-    if len(markers) != 2:
-        raise _unclear()
-    first, last = markers
-    begin = re.fullmatch(re.escape(MARK) + r"begin ([0-9A-F]{16})", lines[first].strip())
-    if not begin or lines[last].strip() != f"{MARK}end {begin[1]}":
-        raise _unclear()
-    token = begin[1].casefold()
+    first, last, token = block
+    token = token.casefold()
     call = re.compile(rf"(?:pre\s+|post\s+)?run\s*=\s*commandlistoilskinmasktk{token}(?:begin\d*|end)")
     # The installer put one empty line between the INI and its definitions.
     start = first - 1 if first and _blank(lines[first - 1]) else first
@@ -55,19 +57,14 @@ def _drop_slot(lines):
     """Remove the character slot block, the lines around each hook and the two persist variables."""
     from oilskin_slot import SLOT_MARK
 
-    markers = [i for i, line in enumerate(lines) if line.strip().startswith(SLOT_MARK)]
-    if not markers:
+    block = _block(lines, SLOT_MARK)
+    if block is None:
         if any("oilskinslottk" in _code(line).casefold() or "$oilskin_style_tk" in _code(line).casefold()
                for line in lines):
             raise _unclear()
         return lines
-    if len(markers) != 2:
-        raise _unclear()
-    first, last = markers
-    begin = re.fullmatch(re.escape(SLOT_MARK) + r"begin ([0-9A-F]{16})", lines[first].strip())
-    if not begin or lines[last].strip() != f"{SLOT_MARK}end {begin[1]}":
-        raise _unclear()
-    token = begin[1].casefold()
+    first, last, token = block
+    token = token.casefold()
     call = re.compile(rf"(?:pre\s+|post\s+)?run\s*=\s*commandlistoilskinslottk{token}(?:begin|end)")
     variable = re.compile(rf"global\s+persist\s+\$oilskin_(?:style|strength)_tk{token}\s*=\s*-1")
     start = first - 1 if first and _blank(lines[first - 1]) else first

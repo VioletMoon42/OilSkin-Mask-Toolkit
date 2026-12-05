@@ -1,4 +1,4 @@
-"""Select draws, prepare a skin mask and review the exact pair of files to install."""
+﻿"""Select draws, prepare a skin mask and review the exact pair of files to install."""
 import os
 from pathlib import Path
 import re
@@ -9,10 +9,10 @@ from tkinter.scrolledtext import ScrolledText
 import numpy as np
 from PIL import Image, ImageTk
 
-from create_oilskin_body_mask import dds_resources
+from oilskin_mod_files import dds_resources
 from oilskin_draw_mask import ini_paths
 from oilskin_flow import analyze, texture_groups
-from oilskin_ini_patch import ExistingHookError, hooked_lines, hooked_masks
+from oilskin_ini_patch import ExistingHookError, hooked_lines, hooked_mask_paths
 from oilskin_install_files import (UndoBlocked, add_slot_to_ini, can_undo, ini_backup_path, installed_mask,
                                    rollback_preview, undo_install)
 from oilskin_mask_editor import select_mask
@@ -20,7 +20,8 @@ from oilskin_mask_dds import read_coverage, selection_payload
 from oilskin_mod_install import list_draws, make_plan, prepare_mask
 from oilskin_normal import DEFAULT_NORMAL_KEY, NormalPartsError
 from oilskin_slot import character_id, default_name, has_gloss, name_picture, slot_info
-from oilskin_i18n import Message, __version__, install_warning, tr
+from oilskin_errors import install_warning
+from oilskin_i18n import Message, __version__, tr
 from oilskin_ui_style import WindowLanguage, configure_window
 from oilskin_viewport import AtlasViewport, wheel_steps
 
@@ -176,6 +177,8 @@ class InstallWindow:
         self.skin_indexes = []  # texture groups that look like skin: tagged, and checked on a fresh INI
         self.edited_many = {}   # texture group index -> MaskSelection, when several textures get a mask each
         self.pictures = {}      # texture path -> small copy, to tell textures with the same picture
+        self.similarities = {}  # (texture path, texture path) -> share of the same picture, 0 to 1
+        self.coverages = {}     # mask DDS bytes of the plan on show -> decoded mask
         self.preferred_atlas = None
         self.range_anchor = None
         self.shown_bytes = self.plan = self.source_stamp = self.edited = None
@@ -521,6 +524,7 @@ class InstallWindow:
             self.conflict_panel.pack_forget()
             self.review_content.pack(fill="both", expand=True)
         self.plan = self.source_stamp = self.detail_preview = None
+        self.coverages = {}
         self.apply_button.state(["disabled"])
         if self.tabs.select() == str(self.review):
             self.tabs.select(self.recipe if self.checked else self.target)
@@ -641,7 +645,7 @@ class InstallWindow:
         self.range_anchor = None
         self.edited = self.shown_bytes = None
         self.edited_many = {}
-        self.pictures = {}
+        self.pictures, self.similarities = {}, {}
         self.share_mask.set(False)
         self.search.set("")
         self.update_mode()
@@ -671,8 +675,8 @@ class InstallWindow:
                     self.message.set("위에서 텍스처를 고르면 그 텍스처를 쓰는 부위가 모두 선택됩니다.")
                 connected = hooked_lines(snapshot)
                 self.hooked = {d.id for d in rows if d.line in connected}
-                masks = hooked_masks(snapshot)
-                self.hook_masks = {d.id: ini.parent / masks[d.line].replace("\\", "/") for d in rows if d.line in masks}
+                masks = hooked_mask_paths(ini, snapshot)
+                self.hook_masks = {d.id: masks[d.line] for d in rows if d.line in masks}
                 if has_gloss(snapshot) and not slot_info(snapshot):
                     self.slot_button.state(["!disabled"])
                 mask = installed_mask(ini) if self.hooked else None
@@ -830,12 +834,25 @@ class InstallWindow:
         return ImageTk.PhotoImage(cell, master=self.window)
 
     def similarity(self, first, second):
-        """How much of two textures is the same picture, 0 to 1 (compared at a small size)."""
-        a, b = self.picture(first), self.picture(second)
-        if a is None or b is None or a[0] != b[0]:
-            return 0.0
-        a, b = (np.asarray(p[1].convert("RGB").resize((96, 96), Image.Resampling.BOX), dtype=np.int16) for p in (a, b))
-        return float((np.abs(a - b).max(axis=2) <= 8).mean())
+        """How much of two textures is the same picture, 0 to 1 (compared at a small size).
+        Remembered per pair: every click on the part list asks again for the same pairs."""
+        key = tuple(sorted((str(first), str(second))))
+        if key not in self.similarities:
+            a, b = self.picture(first), self.picture(second)
+            if a is None or b is None or a[0] != b[0]:
+                self.similarities[key] = 0.0
+            else:
+                a, b = (np.asarray(p[1].convert("RGB").resize((96, 96), Image.Resampling.BOX), dtype=np.int16)
+                        for p in (a, b))
+                self.similarities[key] = float((np.abs(a - b).max(axis=2) <= 8).mean())
+        return self.similarities[key]
+
+    def coverage(self, data):
+        """A copy of the decoded mask in DDS bytes. The preview, the skin-detail comparison and the
+        enlarged view all show the masks of one plan, so each is decoded once per plan."""
+        if data not in self.coverages:
+            self.coverages[data] = read_coverage(data)
+        return self.coverages[data].copy()
 
     def skin_share(self, path):
         """Share of the texture the skin suggestion marks, 0 to 1."""
@@ -1003,8 +1020,7 @@ class InstallWindow:
             self.mode.set("edit")
         if many and self.effect.get() != "mask":
             self.effect.set("mask")
-        self.update_mode()
-        self.invalidate()
+        self.update_mode()   # begins with invalidate()
         self.update_counter()
         self.tabs.tab(self.recipe, state="normal" if self.checked else "disabled")
         self.next_button.state(["!disabled"] if self.checked else ["disabled"])
@@ -1015,20 +1031,24 @@ class InstallWindow:
         if path:
             self.source.set(path)
 
+    def run_editor(self, **options):
+        """The mask editor's result: None when it was closed without one, False after showing its error."""
+        try:
+            return select_mask(self.root, dds_resources(self.root), parent=self.window, **options)
+        except (OSError, ValueError, RuntimeError, NotImplementedError, Image.DecompressionBombError) as exc:
+            self.error("마스크 편집", exc)
+            return False
+
     def edit_mask(self):
         jobs = self.texture_jobs()
         if len(jobs) > 1:
             return self.edit_masks(jobs)
-        try:
-            selection = select_mask(self.root, dds_resources(self.root), parent=self.window, previous=self.edited,
-                                    prefer=self.preferred_atlas)
-            if selection is not None:
-                self.edited = selection
-                self.update_mode()
-            return selection is not None
-        except (OSError, ValueError, RuntimeError, NotImplementedError, Image.DecompressionBombError) as exc:
-            self.error("마스크 편집", exc)
+        selection = self.run_editor(previous=self.edited, prefer=self.preferred_atlas)
+        if selection is None or selection is False:
             return False
+        self.edited = selection
+        self.update_mode()
+        return True
 
     def edit_masks(self, jobs):
         """One editor window with a tab for each chosen texture that has no mask yet."""
@@ -1036,20 +1056,16 @@ class InstallWindow:
         if not need:
             return True
         textures = [(self.groups[i][0][0].name, self.groups[i][0][0], self.edited_many.get(i)) for i in need]
-        try:
-            if len(textures) == 1:
-                chosen = select_mask(self.root, dds_resources(self.root), parent=self.window,
-                                     previous=textures[0][2], prefer=textures[0][1])
-                chosen = None if chosen is None else [chosen]
-            else:
-                chosen = select_mask(self.root, dds_resources(self.root), parent=self.window, textures=textures)
-            if chosen is not None:
-                self.edited_many.update(zip(need, chosen))
-                self.update_mode()
-            return chosen is not None
-        except (OSError, ValueError, RuntimeError, NotImplementedError, Image.DecompressionBombError) as exc:
-            self.error("마스크 편집", exc)
+        if len(textures) == 1:
+            chosen = self.run_editor(previous=textures[0][2], prefer=textures[0][1])
+            chosen = [chosen] if chosen is not None and chosen is not False else chosen
+        else:
+            chosen = self.run_editor(textures=textures)
+        if chosen is None or chosen is False:
             return False
+        self.edited_many.update(zip(need, chosen))
+        self.update_mode()
+        return True
 
     def plan_textures(self, ini, jobs):
         """One plan that connects each texture with its own mask, or None if a mask is still missing."""
@@ -1143,7 +1159,6 @@ class InstallWindow:
                     mask = selection_payload(self.edited.mask, self.effect.get())
                 else:
                     mask = prepare_mask(self.root, effect=self.effect.get())
-                skipped = set()
                 chosen = set(self.checked)
                 reason = ""
                 while chosen:
@@ -1207,10 +1222,10 @@ class InstallWindow:
         tw, th = (138, 118) if plan.effect == "mask" else (90, 72)
         tw = tw if len(masks) == 1 else min(330, 108 * len(masks))
         self.thumb.configure(width=tw, height=th)
-        red = read_coverage(plan.payload)
+        red = self.coverage(plan.payload)
         width, height = red.size
         if len(masks) > 1:
-            red = mask_strip([read_coverage(data) for data in masks.values()], height=256)
+            red = mask_strip([self.coverage(data) for data in masks.values()], height=256)
         red.thumbnail((tw - 6, th - 6), Image.Resampling.LANCZOS)
         self.photo = ImageTk.PhotoImage(red, master=self.window)
         self.thumb.delete("all")
@@ -1260,7 +1275,7 @@ class InstallWindow:
         from oilskin_normal import prepare_detail_preview
 
         name = next(iter(plan.normal_sources))
-        mask = read_coverage(plan.payload)
+        mask = self.coverage(plan.payload)
         self.detail_preview = prepare_detail_preview(plan.read_normal_source(name), mask, size=(80, 30))
         self.show_swatch(0, self.detail_preview.original)
         self.show_swatch(1, self.detail_preview.render(plan.normal_intensity))
@@ -1277,10 +1292,10 @@ class InstallWindow:
         if not self.plan:
             return
         masks = self.plan.masks()
-        red = read_coverage(self.plan.payload)
+        red = self.coverage(self.plan.payload)
         title = tr("피부 마스크") if self.plan.effect == "normal" else self.plan.dds.name
         if len(masks) > 1:
-            red = mask_strip([read_coverage(data) for data in masks.values()], height=min(2048, red.height))
+            red = mask_strip([self.coverage(data) for data in masks.values()], height=min(2048, red.height))
             title = " · ".join(path.name for path in masks)
         MaskViewer(self.window, title, red)
 

@@ -9,11 +9,13 @@ import sys
 
 try:
     import numpy as np
-    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    from PIL import Image, ImageChops, ImageFilter
 except ImportError:
     sys.exit("Install dependencies with: python -m pip install Pillow numpy")
 
-from create_oilskin_body_mask import dds_bytes, read_ini, write_new
+from oilskin_draw_mask import paint_triangles
+from oilskin_mask_dds import dds_bytes
+from oilskin_mod_files import read_ini, write_new
 from oilskin_ini_patch import _lines
 
 
@@ -81,10 +83,7 @@ def sample(image, points):
 
 
 def paint(canvas, triangles):
-    target = ImageDraw.Draw(canvas)
-    coords = np.clip(np.floor(triangles * SIZE), 0, SIZE - 1).astype(int)
-    for triangle in coords.tolist():
-        target.polygon([tuple(point) for point in triangle], fill=255)
+    paint_triangles(canvas, triangles, 255)
 
 
 def make_mask(body):

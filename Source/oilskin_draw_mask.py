@@ -3,14 +3,14 @@
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
-import os
 import re
 
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from create_oilskin_body_mask import dds_bytes, read_ini, write_new
-from oilskin_ini_patch import _lines
+from oilskin_mask_dds import dds_bytes
+from oilskin_mod_files import read_ini, write_new
+from oilskin_ini_patch import _lines, mod_files
 
 
 @dataclass(frozen=True)
@@ -40,14 +40,7 @@ def ini_paths(path):
         return [path]
     if not path.is_dir():
         raise ValueError(f"Missing mod folder or INI: {path}")
-    paths = []
-    for parent, folders, files in os.walk(path):
-        root = Path(parent)
-        folders[:] = sorted(n for n in folders if not n.casefold().startswith("disabled")
-                            and not (root / n).is_symlink() and not (root / n).is_junction())
-        paths.extend(root / n for n in sorted(files) if n.casefold().endswith(".ini")
-                     and not n.casefold().startswith("disabled"))
-    return paths
+    return list(mod_files(path))
 
 
 def split_sections(ini):
@@ -248,6 +241,15 @@ def get_triangles(draw, *, ib=None, index_format=None, uv_buffer=None, uv_stride
     return tris
 
 
+def paint_triangles(image, triangles, fill):
+    """Fill UV triangles (..., 3, 2) in 0..1 on an L image, texel by texel."""
+    scale = np.asarray(image.size, dtype=np.float32)
+    coords = np.clip(np.floor(triangles * scale), 0, scale - 1).astype(np.int32)
+    painter = ImageDraw.Draw(image)
+    for triangle in coords.reshape(-1, 6).tolist():
+        painter.polygon(triangle, fill=fill)
+
+
 def bake_draws(included, excluded=(), size=4096, *, pad=0, **layout):
     """Paint selected UV triangles; excluded triangles win wherever UVs overlap."""
     included = list(included)
@@ -262,13 +264,8 @@ def bake_draws(included, excluded=(), size=4096, *, pad=0, **layout):
     for group, fill in ((included, 255), (excluded, 0)):
         if fill == 0 and pad:
             mask = mask.filter(ImageFilter.MaxFilter(2 * pad + 1))
-        painter = ImageDraw.Draw(mask)
         for draw in group:
-            tris = get_triangles(draw, **layout)
-            scale = np.asarray(dimensions, dtype=np.float32)
-            coords = np.minimum(np.floor(tris * scale), scale - 1).astype(np.int32)
-            for triangle in coords.reshape(-1, 6).tolist():
-                painter.polygon(triangle, fill=fill)
+            paint_triangles(mask, get_triangles(draw, **layout), fill)
     return mask
 
 

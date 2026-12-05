@@ -1,4 +1,4 @@
-"""Author an OilSkin mask from an arbitrary mod's textures at the atlas resolution."""
+﻿"""Author an OilSkin mask from an arbitrary mod's textures at the atlas resolution."""
 
 from collections import deque
 from dataclasses import dataclass
@@ -115,7 +115,7 @@ class MaskSelection:
 
 
 def save_mask(mask, output, preview=None):
-    from create_oilskin_body_mask import write_new
+    from oilskin_mod_files import write_new
     from oilskin_mask_dds import dds_bytes, read_coverage
 
     output = Path(output)
@@ -216,6 +216,7 @@ class Editor:
         self.loaded = None
         self.edits = []
         self.redo_edits = []
+        self.undo_snapshots = []  # (edit, mask just before it) for the last few edits; see undo()
         self.previous = previous
         self.suggestion = None
         self.stroke = []
@@ -900,6 +901,7 @@ class Editor:
         self.window.config(cursor="watch")
         self.window.update_idletasks()
         try:
+            self.remember_before(edit)
             edit.apply(self.mask,self.reference)
             self.edits.append(edit)
             self.redo_edits.clear()
@@ -910,14 +912,28 @@ class Editor:
         finally:
             self.window.config(cursor="")
 
+    def remember_before(self, edit):
+        """Keep the mask as it is before edit, so undoing edit needs no replay. Kept for the last few
+        edits only, about 128 MB of masks at most."""
+        keep = max(1, (128 << 20) // (self.mask.width * self.mask.height))
+        self.undo_snapshots.append((edit, self.mask.copy()))
+        del self.undo_snapshots[:-keep]
+
     def undo(self):
         if not self.edits:
             return
-        self.redo_edits.append(self.edits.pop())
+        edit = self.edits.pop()
+        self.redo_edits.append(edit)
         self.dirty = True
-        self.mask = Image.new("L",self.base.size)
-        for edit in self.edits:
-            edit.apply(self.mask,self.reference)
+        if self.undo_snapshots and self.undo_snapshots[-1][0] is edit:
+            # The snapshot was taken just before this very edit object was applied to this mask.
+            self.mask = self.undo_snapshots.pop()[1]
+        else:
+            # Another tab's history, or older than the kept snapshots: replay from an empty mask.
+            self.undo_snapshots = []
+            self.mask = Image.new("L",self.base.size)
+            for edit in self.edits:
+                edit.apply(self.mask,self.reference)
         self.render()
         self.update_buttons()
         self.status.set("한 단계 취소 · 남은 작업 {count}개", count=len(self.edits))
@@ -926,6 +942,7 @@ class Editor:
         if self.redo_edits:
             edit = self.redo_edits.pop()
             self.dirty = True
+            self.remember_before(edit)
             edit.apply(self.mask, self.reference)
             self.edits.append(edit)
             self.render()

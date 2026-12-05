@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 r"""Build or edit a KatMatcapFX OilSkin UV mask from a ZZMI mod.
 
 Python 3.12+, Pillow and NumPy are required (python -m pip install Pillow numpy).
@@ -28,10 +28,8 @@ until --apply or the GUI Apply button is used; --undo restores a recorded instal
 """
 
 import argparse
-from dataclasses import dataclass
 import hashlib
 import io
-import os
 from pathlib import Path
 import re
 import sys
@@ -41,81 +39,12 @@ try:
 except ImportError:
     sys.exit("Pillow is required. Install it with: python -m pip install Pillow")
 
-from oilskin_ini_patch import _decode, _lines
 from oilskin_mask_dds import dds_bytes, read_coverage
+from oilskin_mod_files import dds_resources, write_new
 
 
 # The A channel of this exact Phoenix Body.dds matches the checked test mask.
 PHOENIX_BODY_SHA256 = "5b5eaaf0da325cbd4cf1e768a1f3de0eeb4200bdba7da9049fd96ed8f1a39a04"
-SECTION = re.compile(r"^\s*\[([^\]]+)\]")
-FILENAME = re.compile(r'^\s*filename\s*=\s*(?:"([^"]+)"|([^;]+))', re.I)
-
-
-@dataclass(frozen=True)
-class Resource:
-    ini: Path
-    line: int
-    section: str
-
-
-def read_ini(path):
-    raw = path.read_bytes()
-    try:
-        # The same decoding as the installer, so listed line numbers match the patch.
-        return _decode(raw)[2]
-    except ValueError:
-        pass
-    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return raw.decode("utf-16")
-    for encoding in ("utf-8-sig", "cp949"):
-        try:
-            return raw.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("cp1252", errors="replace")
-
-
-def dds_resources(root):
-    resources = {}
-    loose = set()
-    for folder, dirs, files in os.walk(root):
-        here = Path(folder)
-        dirs[:] = [
-            name for name in sorted(dirs)
-            if not name.casefold().startswith("disabled")
-            and not (here / name).is_symlink()
-            and not (here / name).is_junction()
-        ]
-        for name in sorted(files):
-            ini = here / name
-            if ini.suffix.casefold() == ".dds" and not name.casefold().startswith("disabled"):
-                path = ini.resolve()
-                if path.is_relative_to(root):
-                    loose.add(path)
-                continue
-            if ini.suffix.casefold() != ".ini" or name.casefold().startswith("disabled"):
-                continue
-            if not ini.resolve().is_relative_to(root):
-                continue
-            section = ""
-            for line_number, line in enumerate(_lines(read_ini(ini), False), 1):
-                heading = SECTION.match(line)
-                if heading:
-                    section = heading[1].strip()
-                match = FILENAME.match(line) if section.casefold().startswith("resource") else None
-                if not match:
-                    continue
-                filename = Path((match[1] or match[2]).strip().replace("\\", "/"))
-                if filename.suffix.casefold() != ".dds":
-                    continue
-                texture = (here / filename).resolve()
-                if texture.is_relative_to(root):
-                    resources.setdefault(texture, []).append(Resource(ini, line_number, section))
-    for texture in sorted(loose):
-        resources.setdefault(texture, [])
-    return resources
-
-
 def texture_names(texture, declarations):
     names = [texture.stem, *(resource.section for resource in declarations)]
     return [re.sub(r"[^a-z0-9]", "", name.casefold()) for name in names]
@@ -204,17 +133,6 @@ def select_channel(texture, channel, invert):
     if low == high:
         raise ValueError(f"{texture.name} channel {channel} is constant ({low})")
     return ImageOps.invert(mask) if invert else mask
-
-
-def write_new(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    stream = path.open("xb")
-    try:
-        with stream:
-            stream.write(data)
-    except BaseException:
-        path.unlink(missing_ok=True)
-        raise
 
 
 def mesh_profile(root):
@@ -342,8 +260,9 @@ def run(args, root, atlas=None):
         mask, explanation = suggest_from_files(root, atlas or args.diffuse, args.reference)
         print(explanation)
     else:
-        resources = {atlas: []} if atlas else dds_resources(root)
         profile = None if args.edit or atlas else mesh_profile(root)
+        # A recognized mesh needs no resource scan, unless it is to be listed.
+        resources = {atlas: []} if atlas else {} if profile and not args.inspect else dds_resources(root)
         if args.inspect:
             if profile:
                 print(f"Automatic mesh profile: {profile[0]}")
