@@ -1,4 +1,4 @@
-"""Open the OilSkin installer, or pass its normal CLI arguments."""
+﻿"""Open the OilSkin installer, or pass its normal CLI arguments."""
 import sys
 
 sys.dont_write_bytecode = True

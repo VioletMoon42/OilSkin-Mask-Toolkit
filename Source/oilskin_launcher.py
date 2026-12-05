@@ -1,4 +1,4 @@
-"""Startup checks and desktop argument handling for the two source entry points."""
+﻿"""Startup checks and desktop argument handling for the two source entry points."""
 import os
 from pathlib import Path
 import sys

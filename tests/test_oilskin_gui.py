@@ -1,4 +1,4 @@
-"""Drive the real windows without a person. Needs a display (on Linux: xvfb-run)."""
+﻿"""Drive the real windows without a person. Needs a display (on Linux: xvfb-run)."""
 import os
 import sys
 import tempfile
@@ -19,26 +19,42 @@ import oilskin_install_ui as install_ui
 from oilskin_i18n import __version__
 
 
-class Gui(unittest.TestCase):
+class WindowCase(unittest.TestCase):
+    """A fresh test mod in a temporary folder and a Tk root, both removed after each test."""
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
         self.mod = self.tmp / "mod"
         self.ini = make_mod(self.mod)
-        code, out = cli(self.mod / "BodyDiffuse.dds", "--grid", "2x2", "--cells", "1", "-o", str(self.mod / "Mask.dds"),
-                        script="create_oilskin_body_mask.py")
-        self.assertEqual(code, 0, out)
         self.window = tk.Tk()
         self.addCleanup(self.destroy)
-        self.app = install_ui.InstallWindow(self.window, self.mod, self.ini)
-        self.window.update()
 
     def destroy(self):
         try:
             self.window.destroy()
         except tk.TclError:
             pass
+
+
+class Gui(WindowCase):
+    @classmethod
+    def setUpClass(cls):
+        # The same Mask.dds for every test: made once by the command line, then copied into each mod.
+        with tempfile.TemporaryDirectory() as folder:
+            mod = Path(folder) / "mod"
+            make_mod(mod)
+            code, out = cli(mod / "BodyDiffuse.dds", "--grid", "2x2", "--cells", "1", "-o", str(mod / "Mask.dds"),
+                            script="create_oilskin_body_mask.py")
+            if code:
+                raise AssertionError(out)
+            cls.mask = (mod / "Mask.dds").read_bytes()
+
+    def setUp(self):
+        super().setUp()
+        (self.mod / "Mask.dds").write_bytes(self.mask)
+        self.app = install_ui.InstallWindow(self.window, self.mod, self.ini)
+        self.window.update()
 
     def preview_and_apply(self, ids=(1,)):
         app = self.app
@@ -388,7 +404,7 @@ class Gui(unittest.TestCase):
 
     def test_editor_opens_on_the_picked_texture(self):
         import oilskin_mask_editor as editor
-        from create_oilskin_body_mask import dds_resources
+        from oilskin_mod_files import dds_resources
         make_called_mod(self.mod)
         top = tk.Toplevel(self.window)
         opened = editor.Editor(top, self.mod.resolve(), dds_resources(self.mod.resolve()), accept_selection=True,
@@ -411,18 +427,12 @@ class Gui(unittest.TestCase):
             self.assertIn("连接角色", titles["zh"])
 
 
-class EditorGui(unittest.TestCase):
+class EditorGui(WindowCase):
     def setUp(self):
-        from create_oilskin_body_mask import dds_resources
+        from oilskin_mod_files import dds_resources
         import oilskin_mask_editor as editor
         self.module = editor
-        self._tmp = tempfile.TemporaryDirectory()
-        self.tmp = Path(self._tmp.name)
-        self.addCleanup(self._tmp.cleanup)
-        self.mod = self.tmp / "mod"
-        make_mod(self.mod)
-        self.window = tk.Tk()
-        self.addCleanup(self.destroy)
+        super().setUp()
         self.editor = editor.Editor(self.window, self.mod.resolve(), dds_resources(self.mod.resolve()))
         self.window.update()
         key = next(k for k, path in self.editor.paths.items() if path.name == "BodyDiffuse.dds")
@@ -431,12 +441,6 @@ class EditorGui(unittest.TestCase):
         self.window.update()
         self.assertIsNotNone(self.editor.mask)
 
-    def destroy(self):
-        try:
-            self.window.destroy()
-        except tk.TclError:
-            pass
-
     def alive(self):
         try:
             return bool(self.window.winfo_exists())
@@ -444,7 +448,7 @@ class EditorGui(unittest.TestCase):
             return False
 
     def test_texture_tabs_keep_their_own_mask(self):
-        from create_oilskin_body_mask import dds_resources
+        from oilskin_mod_files import dds_resources
         (self.mod / "LowerBodyDiffuse.dds").write_bytes((self.mod / "BodyDiffuse.dds").read_bytes())
         top = tk.Toplevel(self.window)
         textures = [("Upper", self.mod.resolve() / "BodyDiffuse.dds", None),

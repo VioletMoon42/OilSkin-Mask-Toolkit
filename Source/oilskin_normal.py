@@ -1,4 +1,4 @@
-"""Build a reversible, draw-local skin-detail normal toggle without writing to disk."""
+﻿"""Build a reversible, draw-local skin-detail normal toggle without writing to disk."""
 from dataclasses import dataclass
 import hashlib
 import io
@@ -11,7 +11,7 @@ from PIL import Image
 
 import oilskin_i18n
 from oilskin_bc7 import dds_header, encode_blocks, require_game_size
-from oilskin_ini_patch import DRAW, RUN, ExistingHookError, _branch_lines, _code, _decode, _eol, _flow, _lines, _sections
+from oilskin_ini_patch import DRAW, ExistingHookError, _branch_lines, _decode, _eol, _flow, _indent, _lines, _newline, _sections, mod_files
 
 
 @dataclass
@@ -265,9 +265,6 @@ def make_detail(data, mask, intensity):
     return bytes(result)
 
 
-_make_detail = make_detail
-
-
 @dataclass
 class DetailPreview:
     original: Image.Image
@@ -503,10 +500,9 @@ def build_normal_plan(ini, draw_ids, mask, key=DEFAULT_NORMAL_KEY, *, ini_bytes=
                         raise _error("모드에서 이미 사용 중인 키입니다. 다른 키를 고르세요.",
                                      "This mod already uses that key. Choose another shortcut.", f"{path.name} · [{section}]")
     check_ini(ini, starts, ranges, True)
-    for sibling in root.rglob("*.ini"):
-        if sibling.resolve() == ini or any(s.casefold().startswith("disabled") for s in sibling.relative_to(root).parts):
-            continue
-        if not sibling.resolve().is_relative_to(root):
+    for sibling in mod_files(root):
+        resolved = sibling.resolve()
+        if resolved == ini or not resolved.is_relative_to(root):
             continue
         sibling_data = sibling.read_bytes()
         names, content, namespace = _sections(_lines(_decode(sibling_data)[2], False))
@@ -515,7 +511,7 @@ def build_normal_plan(ini, draw_ids, mask, key=DEFAULT_NORMAL_KEY, *, ini_bytes=
             raise _error("공유 네임스페이스에 중복 리소스가 있습니다.", "Duplicate resource in a shared namespace.",
                          sibling.name)
         check_ini(sibling, names, content, shared)
-        inputs[sibling.resolve()] = hashlib.sha256(sibling_data).hexdigest()
+        inputs[resolved] = hashlib.sha256(sibling_data).hexdigest()
 
     draws = sorted((i, section) for section, entries in ranges.items()
                    if section.startswith(("textureoverride", "commandlist", "customshader"))
@@ -588,10 +584,10 @@ def build_normal_plan(ini, draw_ids, mask, key=DEFAULT_NORMAL_KEY, *, ini_bytes=
             footer.extend(("", f"[{header}]", *body))
     footer.extend(("", f"[{KEY_SECTION}]", f"condition = {VISIBLE} == 1", f"key = {binding}",
                    "type = cycle", f"{STATE} = 0,1", *declarations))
-    newline = next((_eol(line, "\n") for line in lines if line.endswith(("\n", "\r"))), "\r\n")
+    newline = _newline(lines)
     out = []
     for i, line in enumerate(lines):
-        indent = line[:len(line) - len(line.lstrip(" \t"))] if i in before else ""
+        indent = _indent(line) if i in before else ""
         ending = _eol(line, newline)
         out.extend(indent + item + ending for item in before.get(i, ()))
         out.append(line)

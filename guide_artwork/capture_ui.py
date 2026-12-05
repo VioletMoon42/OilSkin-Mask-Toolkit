@@ -1,4 +1,4 @@
-"""Photograph the real toolkit windows for the illustrated guide.
+﻿"""Photograph the real toolkit windows for the illustrated guide.
 
     python capture_ui.py <toolkit folder> [--languages ko en zh] [--output <folder>]
 
@@ -184,7 +184,7 @@ def installer(mod, target, regions):
 def editor(mod, outline, target):
     import tkinter as tk
     from tkinter import messagebox
-    from create_oilskin_body_mask import dds_resources
+    from oilskin_mod_files import dds_resources
     import oilskin_mask_editor as module
 
     window = tk.Tk()
@@ -240,7 +240,7 @@ def multi_texture(mod, outline, target, regions):
     import tkinter as tk
     from tkinter import messagebox, ttk
     from PIL import Image, ImageOps
-    from create_oilskin_body_mask import dds_resources
+    from oilskin_mod_files import dds_resources
     import oilskin_install_ui as ui
     import oilskin_mask_editor as module
 

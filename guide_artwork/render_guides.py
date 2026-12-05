@@ -1,4 +1,4 @@
-"""Render the three-language illustrated OilSkin field guide with Pillow, off screen.
+﻿"""Render the three-language illustrated OilSkin field guide with Pillow, off screen.
 
 Run: python -B render_guides.py --fx-docs <KatMatcapFX_v12/Docs> [--output <folder>]. No windows are created. Each manual shows
 the app in its own language: Korean, English or Simplified Chinese.

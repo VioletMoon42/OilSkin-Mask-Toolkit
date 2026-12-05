@@ -1,4 +1,4 @@
-"""Suggest an editable OilSkin mask from an atlas and an optional aligned material map."""
+﻿"""Suggest an editable OilSkin mask from an atlas and an optional aligned material map."""
 
 import numpy as np
 

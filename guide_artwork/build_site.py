@@ -1,4 +1,4 @@
-"""Build the OilSkin quick guide from the toolkit's own documents and pictures.
+﻿"""Build the OilSkin quick guide from the toolkit's own documents and pictures.
 
     python build_site.py --toolkit <toolkit folder> --output <folder>
 

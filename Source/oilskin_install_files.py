@@ -1,4 +1,4 @@
-"""Install a generated DDS and patched INI together; undo restores the original INI."""
+﻿"""Install a generated DDS and patched INI together; undo restores the original INI."""
 
 from base64 import b64decode, b64encode
 from contextlib import contextmanager, ExitStack
@@ -13,7 +13,7 @@ import shutil
 import tempfile
 
 import oilskin_i18n
-from oilskin_ini_patch import MARK as MASK_MARK, _code, _decode, _lines, HEADER
+from oilskin_ini_patch import MARK as MASK_MARK, _code, _decode, _lines, HEADER, mod_files
 from oilskin_unpatch import strip_hooks
 
 
@@ -128,13 +128,12 @@ def _encode(record):
     return (json.dumps(record, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
-def ini_backup_path(ini, original, *, normal=False, save=False):
-    """Reuse the same snapshot or pick a free numbered sibling without overwriting any copy."""
-    suffix = NORMAL_BACKUP_SUFFIX if normal else BACKUP_SUFFIX
-    digest = _digest(original)
+def _numbered_backup(ini, suffix, data, *, save=True):
+    """Reuse the copy of data at ini + suffix or a numbered sibling (name.2.bak, …), or pick the
+    first free one, writing data there when save is set. Never overwrites any copy."""
+    digest = _digest(data)
     for version in count(1):
-        ending = suffix if version == 1 else f"{suffix[:-4]}.{version}.bak"
-        path = _sidecar(ini, ending)
+        path = _sidecar(ini, suffix if version == 1 else f"{suffix[:-4]}.{version}.bak")
         if path.is_symlink() or (path.exists() and not path.is_file()):
             continue
         if path.is_file():
@@ -143,29 +142,20 @@ def ini_backup_path(ini, original, *, normal=False, save=False):
             continue
         if save:
             try:
-                _write(path, original)
+                _write(path, data)
             except FileExistsError:
                 continue
         return path
 
 
+def ini_backup_path(ini, original, *, normal=False, save=False):
+    """Reuse the same snapshot or pick a free numbered sibling without overwriting any copy."""
+    return _numbered_backup(ini, NORMAL_BACKUP_SUFFIX if normal else BACKUP_SUFFIX, original, save=save)
+
+
 def _save_edited(ini, current):
     """Keep the INI as it was just before a keep-edits undo."""
-    digest = _digest(current)
-    for version in count(1):
-        ending = EDITED_BACKUP_SUFFIX if version == 1 else f"{EDITED_BACKUP_SUFFIX[:-4]}.{version}.bak"
-        path = _sidecar(ini, ending)
-        if path.is_symlink() or (path.exists() and not path.is_file()):
-            continue
-        if path.is_file():
-            if _digest_file(path) == digest:
-                return path
-            continue
-        try:
-            _write(path, current)
-        except FileExistsError:
-            continue
-        return path
+    return _numbered_backup(ini, EDITED_BACKUP_SUFFIX, current)
 
 
 def _forget_claim(ini, dds, expected):
@@ -198,6 +188,17 @@ def _mask_backup(ini, state):
     return _sidecar(ini, suffix)
 
 
+def _is_hash(value):
+    """A SHA-256 hex digest as records store it."""
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def _relative_dds(name):
+    """A DDS name a record may hold: relative to the INI's folder, without '..'."""
+    relative = Path(name)
+    return bool(name) and not relative.is_absolute() and ".." not in relative.parts and relative.suffix.lower() == ".dds"
+
+
 def _record(path, kind):
     if not _regular(path):
         return None
@@ -206,21 +207,14 @@ def _record(path, kind):
         if data["kind"] != kind or data["version"] != 1:
             raise ValueError
         hashes = ("mask_hash", "before", "after") if kind == "install" else ("mask_hash",)
-        for field in hashes:
-            if not re.fullmatch(r"[0-9a-f]{64}", data[field]):
-                raise ValueError
+        if not all(_is_hash(data[field]) for field in hashes):
+            raise ValueError
         if kind == "install":
-            relative = Path(data["mask"])
-            if relative.is_absolute() or ".." in relative.parts or relative.suffix.lower() != ".dds":
-                raise ValueError
             extra = data.get("extra", {})
-            if not isinstance(extra, dict):
+            if not _relative_dds(data["mask"]) or not isinstance(extra, dict):
                 raise ValueError
-            for name, digest in extra.items():
-                relative = Path(name)
-                if (not name or relative.is_absolute() or ".." in relative.parts or relative.suffix.lower() != ".dds"
-                        or not re.fullmatch(r"[0-9a-f]{64}", digest)):
-                    raise ValueError
+            if not all(_relative_dds(name) and _is_hash(digest) for name, digest in extra.items()):
+                raise ValueError
         else:
             if (type(data["created"]) is not bool or not isinstance(data["users"], list)
                     or not data["users"] or not all(isinstance(v, str) for v in data["users"])):
@@ -251,9 +245,7 @@ def _check_normal_inputs(ini, root, sources):
     check_sources(sources)
     if root is None:
         return
-    siblings = {p.resolve() for p in root.rglob("*.ini")
-                if p.resolve() != ini and p.resolve().is_relative_to(root)
-                and not any(part.casefold().startswith("disabled") for part in p.relative_to(root).parts)}
+    siblings = {p for p in (path.resolve() for path in mod_files(root)) if p != ini and p.is_relative_to(root)}
     if siblings != {p for p in sources if p.suffix.casefold() == ".ini"}:
         raise ValueError("Enabled INIs in this mod changed since preview. Review the normal toggle again.")
 
@@ -318,22 +310,27 @@ def _undo(ini, state, keep_edits=False):
     current = ini.read_bytes()
     active = _digest(current) == state["after"]
     dds = _dds_path(ini, state["mask"])
+
+    def keep_edited():
+        outputs = [(dds, state["mask_hash"]), *_extras(ini, state)]
+        return _undo_kept(ini, state, current, original, outputs, normal=False)
+
     if not active and current != original:
         if keep_edits:
-            return _undo_kept(ini, state, current, original, [(dds, state["mask_hash"]), *_extras(ini, state)], normal=False)
+            return keep_edited()
         raise UndoBlocked(f"INI has later edits; preserving it: {ini}")
     try:
         exists = _verify_mask(dds, state["mask_hash"])
         refs = _refs(dds, state["mask_hash"])
     except ValueError as error:
         if keep_edits:
-            return _undo_kept(ini, state, current, original, [(dds, state["mask_hash"]), *_extras(ini, state)], normal=False)
+            return keep_edited()
         raise UndoBlocked(str(error)) from error
     key = _user(ini, dds)
     claimed = refs is not None and key in refs["users"]
     if active and (not claimed or not exists):
         if keep_edits:
-            return _undo_kept(ini, state, current, original, [(dds, state["mask_hash"]), *_extras(ini, state)], normal=False)
+            return keep_edited()
         raise UndoBlocked(f"Managed DDS or ownership record missing; inspect before undo: {dds}")
     if active:
         _write(ini, original, replace=True, expected=current)
@@ -422,13 +419,12 @@ def _normal_record(ini):
         state = json.loads(path.read_bytes())
         if (state["version"] != 1 or state["kind"] != "normal-detail"
                 or not isinstance(state["files"], dict) or not state["files"]
-                or not re.fullmatch(r"[0-9a-f]{64}", state["after"])
-                or ("rebind_hash" in state and not re.fullmatch(r"[0-9a-f]{64}", state["rebind_hash"]))
+                or not _is_hash(state["after"])
+                or ("rebind_hash" in state and not _is_hash(state["rebind_hash"]))
                 or _digest(b64decode(state["original"], validate=True)) != state["before"]):
             raise ValueError
         for name, digest in state["files"].items():
-            if (Path(name).is_absolute() or ".." in Path(name).parts or not name
-                    or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            if not _relative_dds(name) or not _is_hash(digest):
                 raise ValueError
             _dds_path(ini, name)
         return state
@@ -479,33 +475,19 @@ def _undo_normal(ini, state, keep_edits=False):
 
 
 def _legacy_changed():
-    return ValueError("The INI or its rollback files changed. Reopen the INI before restoring."
-                      if oilskin_i18n.language != "ko"
-                      else "INI 또는 복구 파일이 달라졌습니다. INI를 다시 열어 복구 가능 여부를 확인하세요.")
+    return ValueError(oilskin_i18n.Message("INI 또는 복구 파일이 달라졌습니다. INI를 다시 열어 복구 가능 여부를 확인하세요."))
 
 
 def _restore_legacy(ini, backup):
     original, current = backup.read_bytes(), ini.read_bytes()
     if _digest(original) != _SEED_ORIGINAL or _digest(current) != _SEED_PATCHED:
         raise _legacy_changed()
-    for version in count(1):
-        number = "" if version == 1 else f".{version}"
-        saved = _sidecar(ini, f".before-legacy-oilskin-restore{number}.bak")
-        if saved.is_symlink() or (saved.exists() and not saved.is_file()):
-            continue
-        if not saved.exists():
-            try:
-                _write(saved, current)
-            except FileExistsError:
-                continue
-        if _regular(saved) and _digest_file(saved) == _SEED_PATCHED:
-            break
+    saved = _numbered_backup(ini, ".before-legacy-oilskin-restore.bak", current)
     if not _regular(backup) or _digest_file(backup) != _SEED_ORIGINAL:
         raise _legacy_changed()
     _write(ini, original, replace=True, expected=current)
-    if oilskin_i18n.language != "ko":
-        return f"Restored {ini.name} from {backup.name}. Previous INI saved as {saved.name}. DDS files kept."
-    return f"{backup.name}에서 {ini.name}를 복구했습니다. 직전 INI는 {saved.name}에 보관했습니다. DDS는 그대로입니다."
+    return oilskin_i18n.Message("{backup}에서 {ini}를 복구했습니다. 직전 INI는 {saved}에 보관했습니다. DDS는 그대로입니다.",
+                                backup=backup.name, ini=ini.name, saved=saved.name)
 
 
 def undo_install(ini, *, expected_legacy=None, expected_record=None, keep_edits=False):
@@ -533,9 +515,6 @@ def undo_install(ini, *, expected_legacy=None, expected_record=None, keep_edits=
             return f"No managed installation for {ini}."
         with _lock(_dds_path(ini, state["mask"])), _lock_outputs(path for path, _ in _extras(ini, state)):
             return _undo(ini, state, keep_edits)
-
-
-undo_pair = undo_install
 
 
 def rollback_preview(ini, *, export_normal=False):
@@ -595,18 +574,7 @@ def commit_normal(ini, original, patched, files, sources, *, mod_root=None):
         if receipt is None:
             _write(_sidecar(ini, NORMAL_SUFFIX), _encode(state))
         try:
-            for path, payload in outputs.items():
-                digest = hashes[path]
-                path.parent.mkdir(parents=True, exist_ok=True)
-                exists = _verify_mask(path, digest)
-                _claim(ini, path, digest, exists)
-                if not exists:
-                    try:
-                        _write(path, payload)
-                    except FileExistsError:
-                        # An external writer won the creation race; its file must survive rollback.
-                        _release(ini, path, _refs(path, digest), remove_owned=False)
-                        raise
+            _publish(ini, outputs)
             for path, digest in hashes.items():
                 if not _verify_mask(path, digest):
                     raise ValueError(f"DDS disappeared before activation: {path}")
@@ -806,7 +774,6 @@ def commit_under_normal(ini, current, final, base_patched, dds, payload, more=No
             if relative in owned and owned[relative] != digest:
                 raise ValueError(f"Another DDS exists at {path}. Choose a different mask filename or undo the prior install.")
         # Undo must still land exactly: detail undo gives base_patched, then gloss undo the original.
-        from oilskin_unpatch import strip_hooks
         if strip_hooks(final, base_patched, normal=True) != base_patched:
             raise ValueError(f"Could not separate the OilSkin lines from the skin-detail layer; preserving the INI: {ini}")
         new = {relative: (path, digest) for relative, (path, digest) in hashes.items() if relative not in owned}
@@ -916,11 +883,7 @@ def add_slot_to_ini(ini, name_picture, char_id):
         except ValueError:
             patched = add_manual_slot(current, char_id, secrets.token_hex(8).upper())
         picture = _dds_path(ini, names(slot_info(patched)[0])["picture"])
-        for version in count(1):
-            backup = _sidecar(ini, SLOT_BACKUP_SUFFIX if version == 1 else f"{SLOT_BACKUP_SUFFIX[:-4]}.{version}.bak")
-            if not backup.exists() and not backup.is_symlink():
-                break
-        _write(backup, current)
+        backup = _numbered_backup(ini, SLOT_BACKUP_SUFFIX, current)
         _write(picture, name_picture, replace=picture.is_file())
         _write(ini, patched, replace=True, expected=current)
     return backup

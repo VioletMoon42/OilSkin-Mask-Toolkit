@@ -1,4 +1,4 @@
-"""Rebuild the local illustrated post and its ZIP from the release Markdown and PNGs.
+﻿"""Rebuild the local illustrated post and its ZIP from the release Markdown and PNGs.
 
     python build_article.py --release <directory containing the release ZIPs and 아카라이브_게시자료>
 

@@ -1,4 +1,4 @@
-"""Illustrated instructions in Korean, English and Simplified Chinese."""
+﻿"""Illustrated instructions in Korean, English and Simplified Chinese."""
 from render_guides import Page, T, capture, fx_character, fx_panel, hand_examples, marked_screen
 
 

@@ -1,7 +1,8 @@
-"""Build a skin mask and wire it to selected draws of one ZZMI character INI."""
+﻿"""Build a skin mask and wire it to selected draws of one ZZMI character INI."""
 
 import argparse
 import difflib
+from functools import lru_cache
 import hashlib
 import ntpath
 from dataclasses import dataclass, field, replace
@@ -13,11 +14,12 @@ import sys
 from PIL import Image
 
 from create_oilskin_body_mask import (
-    auto_sources, dds_resources, grid_shape, mask_from_atlas,
+    auto_sources, grid_shape, mask_from_atlas,
     mesh_profile, pixel_point, select_channel, suggest_from_files,
 )
 from oilskin_draw_mask import bake_draws, scan_draws
 from oilskin_mask_dds import game_mask, read_coverage, selection_payload
+from oilskin_mod_files import dds_resources
 from oilskin_ini_patch import DRAW, MARK, ExistingHookError, _code, _decode, _lines, _sections, block_masks, plan_ini
 from oilskin_normal import DEFAULT_NORMAL_KEY, NormalPartsError
 from oilskin_install_files import UndoBlocked, add_slot_to_ini, commit_under_normal, normal_base, check_sources, commit_normal, commit_pair, undo_install
@@ -160,20 +162,25 @@ class Plan:
                            extra=self.extra, more=self.more)
 
 
+@lru_cache(maxsize=4)
+def _draw_lines(source):
+    """{(section, (count, first, base)): [1-based lines]} of the drawindexed lines in INI bytes. Cached:
+    a plan of several parts asks again for the same INI. Callers only read the result."""
+    found = {}
+    for section, entries in _sections(_lines(_decode(source)[2]))[1].items():
+        for index, code in entries:
+            match = DRAW.fullmatch(code)
+            if match:
+                found.setdefault((section, tuple(map(int, match.groups()))), []).append(index + 1)
+    return found
+
+
 def _draws_in(ini, current, base, draws):
     """The same draws, numbered by their lines in base (the INI before a skin-detail layer).
 
     The detail layer adds no draw lines, so the n-th identical drawindexed of a section is the
     same draw in both versions."""
-    def table(source):
-        found = {}
-        for section, entries in _sections(_lines(_decode(source)[2]))[1].items():
-            for index, code in entries:
-                match = DRAW.fullmatch(code)
-                if match:
-                    found.setdefault((section, tuple(map(int, match.groups()))), []).append(index + 1)
-        return found
-    now, before = table(current), table(base)
+    now, before = _draw_lines(current), _draw_lines(base)
     mapped = []
     for draw in draws:
         key = (draw.section.casefold(), (draw.count, draw.first, draw.base))
@@ -183,8 +190,14 @@ def _draws_in(ini, current, base, draws):
     return mapped
 
 
+def _holds(path, data):
+    """Whether the file at path holds exactly data. Hashed while reading, so a large DDS is not loaded."""
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").digest() == hashlib.sha256(data).digest()
+
+
 def _same_bytes(path, data):
-    return path.is_file() and not path.is_symlink() and path.read_bytes() == data
+    return path.is_file() and not path.is_symlink() and _holds(path, data)
 
 
 def _mask_for_this_texture(ini, dds, mask_bytes, known, pending=None):
@@ -282,12 +295,11 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
         if dds.is_symlink():
             raise ValueError("Choose a DDS filename without a symbolic link.")
         if dds.exists() and (after is None or dds not in after.masks()):
-            with dds.open("rb") as stream:
-                if hashlib.file_digest(stream, "sha256").digest() != hashlib.sha256(mask_bytes).digest():
-                    raise ValueError(f"Another DDS exists at {dds}. Choose a different mask filename or undo the prior install.")
+            if not _holds(dds, mask_bytes):
+                raise ValueError(f"Another DDS exists at {dds}. Choose a different mask filename or undo the prior install.")
     for name, contents in extra.items():
         path = ini.parent / name
-        if path.is_file() and path.read_bytes() != contents:
+        if path.is_file() and not _holds(path, contents):
             raise ValueError(f"Another file uses the name picture filename. Preserving it: {path}")
     plan = Plan(root, ini, dds, ids, original, patched, mask_bytes, effect, normal_key, normal_intensity,
                 slot_id=slot_id, extra=extra,
@@ -320,10 +332,8 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
             raise ValueError("The mask and normal textures need different DDS filenames.")
         for name, contents in normal.files.items():
             path = ini.parent / name
-            if path.is_file():
-                with path.open("rb") as stream:
-                    if hashlib.file_digest(stream, "sha256").digest() != hashlib.sha256(contents).digest():
-                        raise ValueError(f"Generated normal filename is already in use. Preserving it: {path}")
+            if path.is_file() and not _holds(path, contents):
+                raise ValueError(f"Generated normal filename is already in use. Preserving it: {path}")
         plan.mask_patch = patched
         plan.patched = normal.new_text
         plan.normal_files = normal.files

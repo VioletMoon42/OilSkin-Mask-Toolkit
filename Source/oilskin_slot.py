@@ -19,7 +19,7 @@ import secrets
 import struct
 from pathlib import Path
 
-from oilskin_ini_patch import HEADER, MARK, _code, _decode, _eol, _lines
+from oilskin_ini_patch import HEADER, MARK, _code, _decode, _eol, _indent, _lines, _newline, marked_block, mod_files
 
 
 SLOT_MARK = "; OilSkinMaskToolkit slot "
@@ -62,38 +62,45 @@ def _run(code):
     return match[1].casefold() if match else None
 
 
+_SLOT_CHANGED = "The character slot lines in this INI were changed. Restore the INI first."
+
+
 def _mask_token(lines):
-    markers = [line.strip() for line in lines if line.strip().startswith(MARK)]
-    found = re.fullmatch(re.escape(MARK) + r"begin ([0-9A-F]{16})", markers[0]) if len(markers) == 2 else None
-    if not found or markers[1] != f"{MARK}end {found[1]}":
+    try:
+        block = marked_block(lines, MARK)
+    except ValueError:
+        block = None
+    if block is None:
         raise ValueError("Connect the gloss with this toolkit before adding a character slot.")
-    return found[1]
+    return block[2]
+
+
+def _slot_block(lines):
+    try:
+        return marked_block(lines, SLOT_MARK)
+    except ValueError:
+        raise ValueError(_SLOT_CHANGED) from None
 
 
 def _slot_range(lines, token):
-    marks = [i for i, line in enumerate(lines) if line.strip().startswith(SLOT_MARK)]
-    if not marks:
+    block = _slot_block(lines)
+    if block is None:
         return None
-    if (len(marks) != 2 or lines[marks[0]].strip() != f"{SLOT_MARK}begin {token}"
-            or lines[marks[1]].strip() != f"{SLOT_MARK}end {token}"):
-        raise ValueError("The character slot lines in this INI were changed. Restore the INI first.")
-    return marks[0], marks[1]
+    if block[2] != token:
+        raise ValueError(_SLOT_CHANGED)
+    return block[:2]
 
 
 def slot_info(source):
     """(token, character number, picture filename) of the slot in these INI bytes, or None."""
     lines = _lines(_decode(source)[2])
-    marks = [line.strip() for line in lines if line.strip().startswith(SLOT_MARK)]
-    if not marks:
+    block = _slot_block(lines)
+    if block is None:
         return None
-    found = re.fullmatch(re.escape(SLOT_MARK) + r"begin ([0-9A-F]{16})", marks[0])
-    if not found:
-        raise ValueError("The character slot lines in this INI were changed. Restore the INI first.")
-    token = found[1]
-    first, last = _slot_range(lines, token)
+    first, last, token = block
     ids = [int(m[1]) for line in lines[first:last] if (m := _ID.fullmatch(_code(line).casefold()))]
     if len(ids) != 1:
-        raise ValueError("The character slot lines in this INI were changed. Restore the INI first.")
+        raise ValueError(_SLOT_CHANGED)
     return token, ids[0], names(token)["picture"]
 
 
@@ -108,7 +115,7 @@ def add_slot(source, char_id):
     token = _mask_token(lines)
     n = names(token)
     existing = _slot_range(lines, token)
-    newline = next((_eol(line, "\n") for line in lines if line.endswith(("\r", "\n"))), "\r\n")
+    newline = _newline(lines)
     hook_begin = re.compile(rf"commandlistoilskinmasktk{token.casefold()}begin\d*")  # every mask of the block
     hook_end = f"commandlistoilskinmasktk{token}end".casefold()
     slot_begin, slot_end = n["begin"].casefold(), n["end"].casefold()
@@ -122,7 +129,7 @@ def add_slot(source, char_id):
     out = []
     for i, line in enumerate(lines):
         target = _run(_code(line))
-        indent = line[:len(line) - len(line.lstrip(" \t"))]
+        indent = _indent(line)
         ending = _eol(line, newline)
         if target and hook_begin.fullmatch(target) and (i == 0 or _run(_code(lines[i - 1])) != slot_begin):
             out.append(f"{indent}run = {n['begin']}{ending}")
@@ -168,7 +175,7 @@ def add_manual_slot(source, char_id, token):
     if any(line.strip().startswith(SLOT_MARK) for line in lines):
         return source
     n = names(token)
-    newline = next((_eol(line, "\n") for line in lines if line.endswith(("\r", "\n"))), "\r\n")
+    newline = _newline(lines)
     section_of, sections, current = [], {}, None
     for line in lines:
         heading = HEADER.fullmatch(_code(line))
@@ -186,7 +193,7 @@ def add_manual_slot(source, char_id, token):
     oil_lists, clear_lists = lists(_OIL_CALL), lists(_CLEAR_CALL)
 
     def kind(i):
-        target = _run(_code(lines[i]))
+        target = _run(codes[i])
         if not target or section_of[i] in oil_lists or section_of[i] in clear_lists:
             return None
         if _OIL_CALL.fullmatch(target) or target in oil_lists:
@@ -195,20 +202,23 @@ def add_manual_slot(source, char_id, token):
             return "clear"
         return None
 
+    codes = [_code(line) for line in lines]
+    kinds = [kind(i) for i in range(len(lines))]   # once per line: the scan below revisits lines
+
     # End must run whenever Begin ran, so only a Clear in the same if branch counts. Without one,
     # a direct OilSkin call has already bound the look and End follows it; a call of the mod's own
     # list goes on to the end of the branch, so a guard in the mod's clearing list still sees
     # this character's look.
     begins, ends = set(), set()
     for i in range(len(lines)):
-        if kind(i) != "start":
+        if kinds[i] != "start":
             continue
         begins.add(i)
         end = last = i
         depth = 0
         for j in range(i + 1, len(lines)):
-            code = _code(lines[j]).strip()
-            if section_of[j] != section_of[i] or kind(j) == "start":
+            code = codes[j]
+            if section_of[j] != section_of[i] or kinds[j] == "start":
                 break
             if depth == 0 and (_ELSE.match(code) or _ENDIF.match(code)):
                 break
@@ -216,12 +226,12 @@ def add_manual_slot(source, char_id, token):
                 depth += 1
             elif _ENDIF.match(code):
                 depth -= 1
-            if depth == 0 and kind(j) == "clear":
+            if depth == 0 and kinds[j] == "clear":
                 end = last = j
                 break
             if depth == 0 and code:
                 last = j
-        if end == i and not _OIL_CALL.fullmatch(_run(_code(lines[i])) or ""):
+        if end == i and not _OIL_CALL.fullmatch(_run(codes[i]) or ""):
             end = last
         ends.add(end)
     if not begins:
@@ -230,7 +240,7 @@ def add_manual_slot(source, char_id, token):
                          if (h := HEADER.fullmatch(_code(line))) and h[1].strip().casefold() == "constants"), None)
     out = []
     for i, line in enumerate(lines):
-        indent = line[:len(line) - len(line.lstrip(" \t"))]
+        indent = _indent(line)
         ending = _eol(line, newline)
         if i in begins:
             out.append(f"{indent}run = {n['begin']}{ending}")
@@ -247,17 +257,6 @@ def add_manual_slot(source, char_id, token):
     return bom + "".join(out).encode(encoding)
 
 
-def _ini_files(root):
-    root = Path(root)
-    for directory, folders, files in os.walk(root):
-        parent = Path(directory)
-        folders[:] = sorted(f for f in folders if not f.casefold().startswith("disabled")
-                            and not (parent / f).is_symlink())
-        for name in sorted(files):
-            if name.casefold().endswith(".ini") and not name.casefold().startswith("disabled"):
-                yield parent / name
-
-
 def character_id(root, ini=None):
     """The number of this character mod: the one another INI of the mod uses, or a new one.
 
@@ -267,10 +266,10 @@ def character_id(root, ini=None):
     """
     def candidates():
         if not ini:
-            yield from _ini_files(root)
+            yield from mod_files(Path(root))
             return
         here = Path(ini).resolve().parent
-        yield from _ini_files(here)
+        yield from mod_files(here)
         top = Path(root).resolve() if root else here
         if here.is_relative_to(top):
             for folder in here.parents:

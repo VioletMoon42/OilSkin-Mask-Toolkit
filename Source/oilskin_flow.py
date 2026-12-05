@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 
 from oilskin_draw_mask import ini_paths, split_sections
+from oilskin_ini_patch import _conditional
 
 
 ZZMI_RESOURCE = re.compile(r"resource\\zzmi\\(\w+)")
@@ -81,17 +82,18 @@ class _Mod:
             command = code.casefold()
             if not command:
                 continue
-            if re.match(r"if(?:\s|\()", command):
+            branch = _conditional(command)
+            if branch == "if":
                 branches.append((dict(state), [], False))
                 continue
-            if command == "else" or re.match(r"(?:elif|else\s+if)(?:\s|\()", command):
+            if branch in ("else", "elif"):
                 if branches:
                     entry, done, _ = branches[-1]
                     done.append(state)
-                    branches[-1] = (entry, done, command == "else")
+                    branches[-1] = (entry, done, branch == "else")
                     state = dict(entry)
                 continue
-            if command == "endif":
+            if branch == "endif":
                 if branches:
                     entry, done, has_else = branches.pop()
                     state = _merge(done + [state] + ([] if has_else else [entry]))
@@ -126,9 +128,9 @@ class _Mod:
             if where == "pending":
                 continue
             for token in values:
-                declared = self.resources.get(token)
                 if token[1].startswith(OWN):
                     continue
+                declared = self.resources.get(token)
                 if where == "applied" and kind == "normalmap":
                     normals.add(declared[0] if declared else token[1])
                 if declared:
@@ -151,7 +153,6 @@ def analyze(root):
     mod = _Mod(root)
     for node in mod.entries:
         mod.run(node, {})
-    reached = {ini for ini, _ in mod.seen}
     for node, (_, ini, lines) in mod.lists.items():
         # Lists that nothing in the mod runs still get their draws listed, without textures.
         if any(DRAW.match(code.casefold()) and (ini, line) not in mod.seen for line, code, _ in lines):

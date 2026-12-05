@@ -1,4 +1,4 @@
-"""End-to-end checks for the OilSkin toolkit. Run:  python test_oilskin_toolkit.py <toolkit folder>
+﻿"""End-to-end checks for the OilSkin toolkit. Run:  python test_oilskin_toolkit.py <toolkit folder>
 
 Builds throwaway mods in a temporary folder; never touches real mods.
 """
@@ -324,8 +324,8 @@ class LegacyEncodings(ToolkitCase):
 
 class Labels(unittest.TestCase):
     # Fragments and inline two-language messages that are not looked up as whole labels.
-    NOT_LABELS = ("게임용 BC7 DDS는", "모드에서 이미 사용 중인 키", "피부를 선택한 마스크가 필요", "에서 ", "를 복구했습니다.",
-                  "에 보관했습니다.", "INI 또는 복구 파일이 달라졌습니다.", "\n광택 마스크", "툴킷 폴더 전체를 다시 받으세요.",
+    NOT_LABELS = ("게임용 BC7 DDS는", "모드에서 이미 사용 중인 키", "피부를 선택한 마스크가 필요",
+                  "\n광택 마스크", "툴킷 폴더 전체를 다시 받으세요.",
                   "바디", "피부", "한국어")
 
     def test_every_korean_label_has_english_and_chinese(self):
@@ -339,7 +339,7 @@ class Labels(unittest.TestCase):
         modules = [path for pattern in ("oilskin_*.py", "create_oilskin_body_mask.py", "make_seed_oilskin_mask.py",
                                         "zhuyuan_bikini_mask.py") for path in SOURCE.glob(pattern)]
         for path in sorted(modules):
-            tree = ast.parse(path.read_text(encoding="utf-8"))
+            tree = ast.parse(path.read_text(encoding="utf-8-sig"))   # sources start with a BOM so PowerShell shows Korean
             skip = set()
             for node in ast.walk(tree):
                 if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") in ("ENGLISH", "CHINESE"):
@@ -358,6 +358,33 @@ class Labels(unittest.TestCase):
         for key, english in i18n.ENGLISH.items():
             for other in (english, i18n.CHINESE[key]):
                 self.assertEqual(sorted(field.findall(key)), sorted(field.findall(other)), key)
+
+    def test_every_warning_prefix_matches_a_raised_message(self):
+        """install_warning picks its next step by how an engine message begins. A reworded raise must
+        fail here instead of silently losing its hint."""
+        import ast
+        import oilskin_errors
+        texts = []
+        for path in SOURCE.glob("*.py"):
+            if path.name == "oilskin_errors.py":
+                continue
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8-sig"))):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    texts.append(node.value)
+                elif isinstance(node, ast.JoinedStr) and node.values and isinstance(node.values[0], ast.Constant):
+                    texts.append(node.values[0].value)
+        prefixes = {prefix for group, _ in oilskin_errors._HINTS for prefix in group}
+        tree = ast.parse((SOURCE / "oilskin_errors.py").read_text(encoding="utf-8-sig"))
+        function = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "install_warning")
+        for node in ast.walk(function):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", "") in ("startswith", "removeprefix"):
+                for arg in node.args:
+                    parts = arg.elts if isinstance(arg, ast.Tuple) else [arg]
+                    prefixes.update(p.value for p in parts if isinstance(p, ast.Constant))
+            elif isinstance(node, ast.Compare) and isinstance(node.ops[0], ast.In) and isinstance(node.left, ast.Constant):
+                prefixes.add(node.left.value)   # "... in detail"
+        self.assertGreater(len(prefixes), 30)
+        self.assertEqual(sorted(p for p in prefixes if not any(t.startswith(p) or p in t for t in texts)), [])
 
     def test_first_run_follows_the_system_language(self):
         import oilskin_i18n as i18n

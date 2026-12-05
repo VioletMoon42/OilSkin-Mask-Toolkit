@@ -1,4 +1,4 @@
-"""Open the OilSkin DDS editor, or pass a texture, mod folder or mask command."""
+﻿"""Open the OilSkin DDS editor, or pass a texture, mod folder or mask command."""
 import sys
 
 sys.dont_write_bytecode = True
