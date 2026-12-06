@@ -27,3 +27,4 @@ desktop.ini
 # Guide renders (copy finished pages into Docs/Guide)
 guide_artwork/output*/
 .heavy-usage-sweep/
+heavy-usage-sweep/
