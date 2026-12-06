@@ -42,7 +42,7 @@
 
 1. **Python 준비** — Windows용 Python 3.12 이상을 [python.org/downloads](https://www.python.org/downloads/)에서 설치합니다. 설치 화면에서 **Add python.exe to PATH**를 켜고 **tcl/tk**는 끄지 마세요. 자세한 안내: [RQMT.md](RQMT.md)
 2. **툴킷 받기** — [Releases](../../releases/latest)에서 `OilSkin_Mask_Toolkit_3.3.x.zip`을 받아 원하는 곳에 압축을 풉니다. (초록색 **Code → Download ZIP**으로 받아도 툴킷은 똑같이 실행됩니다.)
-3. **실행** — 압축을 푼 폴더의 `Apply_OilSkin_Mod.py`를 더블클릭합니다. 처음 열 때 Pillow·numpy가 없으면 설치할지 묻습니다. 직접 설치하려면 그 폴더에서:
+3. **실행** — 압축을 푼 폴더의 `Apply_OilSkin_Mod.py`를 더블클릭합니다. 툴킷은 이 파일로 엽니다(`Make_OilSkin_Mask.py`는 마스크 편집기만 따로 여는 보조용이라 처음에는 열 필요가 없습니다). 처음 열 때 Pillow·numpy가 없으면 설치할지 묻습니다. 직접 설치하려면 그 폴더에서:
    ```
    python -m pip install -r requirements.txt
    ```
@@ -55,7 +55,7 @@
 
 1. Install Python 3.12+ for Windows with **Add python.exe to PATH** on and **tcl/tk** kept ([RQMT.md](RQMT.md)).
 2. Download the ZIP from [Releases](../../releases/latest) and extract it.
-3. Double-click `Apply_OilSkin_Mod.py`. It offers to install Pillow and numpy if they are missing.
+3. Double-click `Apply_OilSkin_Mod.py` — this is the toolkit (`Make_OilSkin_Mask.py` only opens the mask editor on its own). It offers to install Pillow and numpy if they are missing.
 4. To see the gloss in game, put the shared FX `KatMatcapFX_v12 + ZZZOilSkin 3.2` from the [Nahida page](https://nahida.live/akasha/mod/BtppHhnITvxtDywlIfrN8) in `ZZMI/Mods`.
 
 Full walkthrough: [README_EN.md](README_EN.md) · [Quick guide](https://oilskin-guide.pages.dev/)
@@ -65,7 +65,8 @@ Full walkthrough: [README_EN.md](README_EN.md) · [Quick guide](https://oilskin-
 
 | 위치 | 내용 |
 |---|---|
-| `Apply_OilSkin_Mod.py`, `Make_OilSkin_Mask.py` | 실행 파일 (사용자용) |
+| `Apply_OilSkin_Mod.py` | **툴킷 실행 파일** — 이걸 더블클릭해서 엽니다 |
+| `Make_OilSkin_Mask.py` | 마스크 편집기만 따로 여는 보조 실행 파일 |
 | `Source/` | 툴킷 코드 |
 | `Docs/` | 자세한 사용법, 피부 잔결 노말 안내, 가이드 그림(한·영·중) |
 | `Examples/` | 주연 비키니 v1용 예제 마스크 미리보기 |

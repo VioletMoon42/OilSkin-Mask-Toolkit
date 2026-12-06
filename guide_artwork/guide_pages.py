@@ -35,9 +35,9 @@ def start(lang):
     p.code([("OilSkin_Mask_Toolkit_3.3",False),("    Apply_OilSkin_Mod.py",True),("    Make_OilSkin_Mask.py",False),
             ("    Source",False),("    requirements.txt",False),("    RQMT.md",False)])
     p.step(3,T("Apply_OilSkin_Mod.py 열기","Open Apply_OilSkin_Mod.py","打开 Apply_OilSkin_Mod.py"),
-           T("더블클릭하세요. 어떤 프로그램으로 열지 물으면 Python을 고르세요.",
-             "Double-click it. If Windows asks which program to use, choose Python.",
-             "双击它。如果 Windows 询问用什么程序打开，请选择 Python。"))
+           T("더블클릭하세요. 어떤 프로그램으로 열지 물으면 Python을 고르세요. 툴킷은 이 파일로 엽니다. Make_OilSkin_Mask.py는 마스크 편집기만 따로 여는 보조용이라 처음에는 열 필요가 없습니다.",
+             "Double-click it. If Windows asks which program to use, choose Python. This file opens the toolkit. Make_OilSkin_Mask.py only opens the mask editor on its own, so you don't need it to start.",
+             "双击它。如果 Windows 询问用什么程序打开，请选择 Python。工具用这个文件打开。Make_OilSkin_Mask.py 只单独打开遮罩编辑器，开始时不需要打开它。"))
     p.step(4,T("Pillow와 numpy 설치","Install Pillow and numpy","安装 Pillow 和 numpy"),
            T("처음 열 때 설치할지 묻는 창이 뜨면 ‘예’를 누르세요. 검은 창에서 설치가 끝나면 툴킷이 열립니다. 인터넷 연결이 필요합니다. 직접 설치하려면 툴킷 폴더에서 아래 명령을 실행하세요.",
              "On first start the toolkit offers to install them. Choose Yes. A console window shows the progress and the toolkit opens when it finishes. This needs an internet connection. To install them yourself, run this in the toolkit folder.",
