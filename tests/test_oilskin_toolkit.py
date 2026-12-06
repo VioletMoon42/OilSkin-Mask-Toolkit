@@ -453,6 +453,49 @@ filename = BodyNormalMap.dds
 """
 
 
+FILTERED = """; textures bound through texture filters, as XXMI-Tools 1.8+ writes them
+[TextureOverrideBodyA]
+hash = abcd1234
+match_first_index = 0
+ib = ResourceBodyAIB
+run = CommandListBodyDiffuse
+ps-t[FilterBodyANormalMap] = ref ResourceBodyNormalMap
+ps-t[FilterBodyALightMap] = ref ResourceLightmapOiled
+; Arms (150)
+drawindexed = 150, 0, 0
+; Body (300)
+drawindexed = 300, 150, 0
+
+[CommandListBodyDiffuse]
+if $color == 0
+    ps-t[FilterBodyADiffuse] = ref ResourceBody.Blue
+elif $color == 1
+    ps-t[FilterBodyADiffuse] = ref ResourceBody.Red
+endif
+
+[ResourceBodyAIB]
+type = Buffer
+format = DXGI_FORMAT_R32_UINT
+filename = BodyA.ib
+
+[ResourceBody.Blue]
+filename = Blue.dds
+
+[ResourceBody.Red]
+filename = Red.dds
+
+[ResourceLightmapOiled]
+filename = Oiled_LightMap.dds
+
+[ResourceBodyNormalMap]
+filename = BodyNormalMap.dds
+
+[FilterBodyADiffuse]
+match_dhash = 9356d26d5d1ebbda
+match_format = BC7_UNORM_SRGB
+"""
+
+
 def make_called_mod(root):
     ini = make_mod(root)
     ini.write_bytes(CALLED.replace("\n", "\r\n").encode("utf-8"))
@@ -477,6 +520,15 @@ class CommandLists(ToolkitCase):
             (["BodyDiffuse.dds", "BodyDiffuseTan.dds"], ["Arms", "Legs", "Shoes"]),
             (["HairDiffuse.dds"], ["Hair"]),
         ])
+
+    def test_filtered_slots_are_read_and_their_filter_names_the_color_texture(self):
+        # XXMI-Tools 1.8+ binds by texture filter; swap files carry no "Diffuse" in their names.
+        mod = self.tmp / "mod"
+        ini = make_mod(mod)
+        ini.write_bytes(FILTERED.replace("\n", "\r\n").encode("utf-8"))
+        for name in ("Blue.dds", "Red.dds", "Oiled_LightMap.dds"):
+            (mod / name).write_bytes((mod / "BodyDiffuse.dds").read_bytes())
+        self.assertEqual(self.groups(mod), [(["Blue.dds", "Red.dds"], ["Arms", "Body"])])
 
     def test_plain_mod_groups_by_its_direct_slot(self):
         mod = self.tmp / "mod"

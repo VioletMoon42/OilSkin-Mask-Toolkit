@@ -13,7 +13,8 @@ from oilskin_ini_patch import _conditional
 
 
 ZZMI_RESOURCE = re.compile(r"resource\\zzmi\\(\w+)")
-SLOT = re.compile(r"ps-t\d+")
+# A numbered slot, or a texture-filtered one (XXMI-Tools 1.8+: ps-t[FilterBodyADiffuse] = ref ...)
+SLOT = re.compile(r"ps-t(?:\d+|\[\s*(filter[\w.-]*)\s*\])")
 DRAW = re.compile(r"drawindexed\s*=")
 SET_TEXTURES = "commandlist\\zzmi\\settextures"
 ENTRY = ("textureoverride", "shaderoverride", "customshader")
@@ -135,7 +136,10 @@ class _Mod:
                     normals.add(declared[0] if declared else token[1])
                 if declared:
                     files.add(declared[1])
+                    # A filter is named after the texture slot it matches, so its name decides.
+                    slot = SLOT.fullmatch(kind) if where == "slot" else None
                     if (kind == "diffuse" if where == "applied" else
+                            DIFFUSE.search(slot[1]) if slot and slot[1] else
                             DIFFUSE.search(token[1]) or DIFFUSE.search(declared[1].name.casefold())):
                         diffuse.add(declared[1])
 
