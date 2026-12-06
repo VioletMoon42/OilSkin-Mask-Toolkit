@@ -3,6 +3,8 @@
 [Korean](README_KO.md) · [Simplified Chinese](README_ZH-CN.md)
 
 Want shiny skin and matte gloves? A **mask** is a picture of where the shine goes. White adds shine, black keeps the surface matte.
+![1 Pick the skin textures → 2 Paint the mask → 3 Review the INI diff and apply](Docs/readme/workflow_EN.png)
+
 
 **New in 3.3 · several textures at once** — mods whose skin is split across textures (upper and lower body, say) are connected in one go. Textures that look like skin start checked, and the editor has a tab for each texture. Mods whose color key swaps the normal map get skin detail too. [Illustrated page](Docs/Guide/EN/13_MultiTexture.png) · [3.3 notes (Korean)](Docs/3.3버전_변경점.txt)
 
