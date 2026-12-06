@@ -488,6 +488,7 @@ filename = Red.dds
 filename = Oiled_LightMap.dds
 
 [ResourceBodyNormalMap]
+color_space = Linear
 filename = BodyNormalMap.dds
 
 [FilterBodyADiffuse]
@@ -579,6 +580,31 @@ class CommandLists(ToolkitCase):
                 self.assertIn(b"if @ps-t1 == @ResourceBodyNormalMap\r\n", patched)
                 self.assertIn(b"if @ps-t1 == @ResourceBodyNormalMapSilver\r\n", patched)
                 self.assertEqual(len(list(mod.glob("OilSkin_DetailNormal_*.dds"))), 2)
+                code, out = cli(mod, "--ini", "Body.ini", "--undo")
+                self.assertEqual(code, 0, out)
+                self.assertEqual(ini.read_bytes(), original)
+                self.assertEqual(self.leftovers(mod), [])
+
+    def test_normal_bound_through_a_texture_filter_gets_a_detail(self):
+        """XXMI-Tools 1.8+ binds the normal with ps-t[FilterBodyANormalMap]. The detail is swapped in
+        through the numbered slots the filter fills, in the section itself or in a called list."""
+        draws = "; Arms (150)\ndrawindexed = 150, 0, 0\n; Body (300)\ndrawindexed = 300, 150, 0\n"
+        called = FILTERED.replace(draws, "run = CommandListDrawBody\n") + "\n[CommandListDrawBody]\n" + draws
+        for name, text in (("direct", FILTERED), ("called", called)):
+            with self.subTest(name):
+                mod = self.tmp / name
+                ini = make_mod(mod)
+                ini.write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+                for file in ("Blue.dds", "Red.dds", "Oiled_LightMap.dds"):
+                    (mod / file).write_bytes((mod / "BodyDiffuse.dds").read_bytes())
+                original = ini.read_bytes()
+                self.install(mod, "--effect", "both", draws="1,2")
+                patched = ini.read_bytes()
+                self.assertEqual(patched.count(b"$skin_detail_visible = 1\r\n"), 2)
+                self.assertIn(b"if @ps-t1 == @ResourceBodyNormalMap\r\n", patched)
+                self.assertIn(b"ps-t[FilterBodyANormalMap] = ref ResourceBodyNormalMap\r\n", patched)
+                self.assertIn(b"color_space = Linear\r\nfilename = OilSkin_DetailNormal_", patched)
+                self.assertEqual(len(list(mod.glob("OilSkin_DetailNormal_*.dds"))), 1)
                 code, out = cli(mod, "--ini", "Body.ini", "--undo")
                 self.assertEqual(code, 0, out)
                 self.assertEqual(ini.read_bytes(), original)

@@ -439,7 +439,7 @@ def _source(ini, root, resource, starts, ranges):
     values = [code.partition("=")[2].strip() for _, code in rows
               if code.partition("=")[0].strip().casefold() == "filename"]
     if (len(starts.get(resource.casefold(), [])) != 1 or len(values) != 1
-            or any(code and code.partition("=")[0].strip().casefold() not in {"filename", "type"} for _, code in rows)):
+            or any(code and code.partition("=")[0].strip().casefold() not in {"filename", "type", "color_space"} for _, code in rows)):
         raise _UnavailableNormal(oilskin_i18n.Message("단일 노말 DDS를 지정하는 리소스가 아닙니다 ({resource}).", resource=resource))
     value = Path(values[0].replace("\\", "/"))
     path = (ini.parent / value).resolve()
@@ -566,7 +566,10 @@ def build_normal_plan(ini, draw_ids, mask, key=DEFAULT_NORMAL_KEY, *, ini_bytes=
                     files[filename] = make_detail(source, mask, intensity)
                 except (ValueError, OSError) as exc:
                     raise ValueError(f"{path.name}: {exc}") from exc
-                declarations.extend(("", f"[{detail}]", f"filename = {filename}"))
+                # XXMI-Tools 1.8+ states each texture's color space; read the detail the same way.
+                space = [code.strip() for _, code in ranges.get(original.casefold(), ())
+                         if code.partition("=")[0].strip().casefold() == "color_space"]
+                declarations.extend(("", f"[{detail}]", *space, f"filename = {filename}"))
                 names_for[path] = detail
                 sources[filename] = path
         pairs = [(original, names_for[path]) for original, path in zip(originals, paths)]
