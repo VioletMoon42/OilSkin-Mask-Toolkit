@@ -3,6 +3,18 @@
 창 제목과 `Apply_OilSkin_Mod.py --version`에서 지금 쓰는 버전을 확인할 수 있습니다.
 The window title and `Apply_OilSkin_Mod.py --version` show the version in use.
 
+## 3.3.2 · 2026-12-06
+
+### 한국어
+
+- **XXMI-Tools 1.8 이후로 만든 모드도 읽습니다.** 텍스처를 `ps-t… = ref` 대신 필터 슬롯(`ps-t[FilterXDiffuse]`, `ps-t[FilterXNormalMap]`)으로 연결하는 모드는 1번 탭에 텍스처 카드가 나오지 않았습니다. 이제 필터 슬롯도 읽어 텍스처 카드와 부위 묶음이 나오고, 잔결 노말도 필터로 연결된 노말맵을 찾아 원본과 같은 색 공간으로 만듭니다.
+- 내부 정리: INI 폴더 순회·백업·표시 줄 처리를 한곳으로 모으고, 텍스처 비교와 마스크 디코드 결과를 재사용해 창 반응이 빨라졌습니다. 마스크 편집기의 실행 취소도 가벼워졌습니다. 적용·복구 동작은 3.3.1과 같습니다.
+
+### English
+
+- **Mods made with XXMI-Tools 1.8 and later are read.** Mods that bind textures through filter slots (`ps-t[FilterXDiffuse]`, `ps-t[FilterXNormalMap]`) showed no texture cards in tab 1. Filter slots now count, so their cards and part groups appear, and skin detail finds the filter-bound normal map and keeps its color space.
+- Internal tidy-up: one place for INI folder walks, backups and marker lines; texture comparisons and mask decodes are reused, so the window reacts faster, and undo in the mask editor is lighter. Apply and restore work as in 3.3.1.
+
 ## 3.3.1 · 2026-11-23
 
 ### 한국어

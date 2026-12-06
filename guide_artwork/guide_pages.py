@@ -357,9 +357,9 @@ def update(lang):
              "把新文件夹放进 ZZMI/Mods，旧文件夹请删除、移出 Mods，或在名称前加上 DISABLED。两者名称不同，不会覆盖；两份同时启用会冲突。已选的高光、强度和快捷栏都会保留。"))
     p.code([("ZZMI/Mods",False),("    DISABLED KatMatcapFX_v12 + ZZZOilSkin",False),("    KatMatcapFX_v12 + ZZZOilSkin 3.2",True)])
     p.step(2,T("툴킷 새로 받기","Get the new toolkit","换用新版工具"),
-           T("예전 툴킷 폴더는 지우고 최신 툴킷(OilSkin_Mask_Toolkit_3.3)을 쓰세요. 창 제목에 v3.3.1이 보이면 됩니다.",
-             "Delete the old toolkit folder and use the latest toolkit (OilSkin_Mask_Toolkit_3.3). The window title shows v3.3.1.",
-             "删除旧版工具文件夹，改用最新工具（OilSkin_Mask_Toolkit_3.3）。窗口标题显示 v3.3.1 即可。"))
+           T("예전 툴킷 폴더는 지우고 최신 툴킷(OilSkin_Mask_Toolkit_3.3)을 쓰세요. 창 제목에 v3.3.2가 보이면 됩니다.",
+             "Delete the old toolkit folder and use the latest toolkit (OilSkin_Mask_Toolkit_3.3). The window title shows v3.3.2.",
+             "删除旧版工具文件夹，改用最新工具（OilSkin_Mask_Toolkit_3.3）。窗口标题显示 v3.3.2 即可。"))
     p.step(3,T("기존 모드에 ‘캐릭터 슬롯 추가’","Add character slot to your mods","给已有模组点“添加角色栏位”"),
            T("툴킷에서 폴더나 INI를 지정하고, 패널에 보일 이름을 적은 뒤 ‘캐릭터 슬롯 추가’를 누르면 끝입니다. 광택 연결은 그대로입니다.",
              "In the toolkit, open the mod folder or INI, type the name for the panel and click Add character slot. That is all; the shine stays as it is.",

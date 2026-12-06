@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
-__version__ = "3.3.1"  # Shown in window titles, --version and error reports.
+__version__ = "3.3.2"  # Shown in window titles, --version and error reports.
 
 
 def _preference_path():
