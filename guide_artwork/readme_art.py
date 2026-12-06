@@ -112,8 +112,45 @@ def workflow(lang):
     c.convert("RGB").save(OUT / f"workflow_{lang}.png", optimize=True)
 
 
+def social():
+    """GitHub social preview, 1280x640 (upload in Settings > Social preview)."""
+    W, H = 1280, 640
+    c = Image.new("RGBA", (W, H), GREEN)
+    d = ImageDraw.Draw(c)
+    sheen = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(sheen).polygon([(520, 0), (820, 0), (520, H), (220, H)], fill=26)
+    c.paste(Image.new("RGBA", (W, H), (255, 255, 255, 255)), (0, 0), sheen.filter(ImageFilter.GaussianBlur(50)))
+    d.rectangle((0, H - 8, W, H), fill=ACCENT)
+
+    d.text((72, 120), "OilSkin", font=font("EN", 104, True), fill=MINT)
+    d.text((78, 248), "Mask Toolkit", font=font("EN", 56, True), fill=(255, 255, 255))
+    d.text((80, 338), "Gloss masks for ZZZ (ZZMI)", font=font("EN", 28), fill=(214, 228, 222))
+    d.text((80, 376), "character mods", font=font("EN", 28), fill=(214, 228, 222))
+    d.text((80, 426), "흑백 마스크로 피부 광택을 INI에 연결", font=font("KO", 24), fill=(176, 204, 193))
+    x = 80
+    for label in ("Python 3.12+", "Windows", "KO · EN · 中文", "MIT"):
+        f = font("EN", 19, True) if label != "KO · EN · 中文" else font("ZH-CN", 18, True)
+        tw = d.textlength(label, font=f)
+        d.rounded_rectangle((x, 500, x + tw + 28, 536), 18, outline=MINT, width=2)
+        d.text((x + 14, 518), label, font=f, fill=MINT, anchor="lm")
+        x += tw + 40
+
+    editor = Image.open(CAPS / "EN" / "multi_editor.png").convert("RGB")
+    editor = fit(editor.crop((0, 0, 1120, 720)), 580)
+    shadowed(c, editor, (650, 110))
+    review = Image.open(CAPS / "EN" / "multi_review.png").convert("RGB").crop((28, 152, 244, 270))
+    review = fit(review, 250)
+    frame = Image.new("RGB", (review.width + 12, review.height + 12), (255, 255, 255))
+    frame.paste(review, (6, 6))
+    shadowed(c, frame, (960, 380), radius=14, alpha=140)
+    d.text((960 + frame.width // 2, 380 + frame.height + 24), "white = shine", font=font("EN", 19, True),
+           fill=MINT, anchor="mm")
+    c.convert("RGB").save(OUT / "social_preview.png", optimize=True)
+
+
 if __name__ == "__main__":
     banner()
+    social()
     for lang in STEPS:
         workflow(lang)
     print("wrote", *sorted(p.name for p in OUT.glob("*.png")))
