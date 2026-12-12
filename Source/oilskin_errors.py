@@ -69,6 +69,7 @@ def install(window):
 # Engine messages (English, from raise sites in the other modules) by how they begin, and the next
 # step to show for them. tests check that every prefix still begins a message some module raises.
 _HINTS = (
+    (("File is read-only",), "파일이 읽기 전용이라 바꿀 수 없습니다. 파일 속성에서 ‘읽기 전용’을 끈 뒤 다시 시도하세요."),
     (("INI has later edits",), "설치 뒤 INI가 수정됐습니다. 현재 INI를 따로 복사하고 적용 전 백업과 비교하세요."),
     (("Could not separate the OilSkin lines",),
      "툴킷이 넣은 줄을 가려낼 수 없어 INI를 그대로 두었습니다. 같은 폴더의 적용 전 백업(.bak)과 비교해 직접 복구하세요."),

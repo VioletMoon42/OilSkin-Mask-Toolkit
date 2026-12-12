@@ -99,6 +99,9 @@ def _dds_path(ini, candidate):
 
 def _write(path, data, *, replace=False, expected=None):
     """Stage and flush in the destination directory before publishing."""
+    if replace and not os.access(path, os.W_OK):
+        # Windows refuses to replace it, and a copy of its mode could not be cleaned up either.
+        raise ValueError(f"File is read-only: {path}")
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".oilskin-", suffix=".tmp",
                                      delete=False) as stream:
         temp = Path(stream.name)
@@ -586,6 +589,22 @@ def commit_normal(ini, original, patched, files, sources, *, mod_root=None):
     return f"Installed {len(outputs)} DDS file(s) and the normal toggle in {ini}. Original backup: {backup}"
 
 
+def _activate(ini, current, patched, records, new):
+    """Replace the INI and then its installation records ({path: (old, new) bytes}). If any write
+    fails, put back what was replaced and drop the claims on new ({DDS path: digest})."""
+    done = []
+    try:
+        for path, old, data in [(ini, current, patched), *((p, *pair) for p, pair in records.items())]:
+            _write(path, data, replace=True, expected=old)
+            done.append((path, old, data))
+    except BaseException:
+        for path, old, data in reversed(done):
+            _write(path, old, replace=True, expected=data)
+        for path, digest in new.items():
+            _forget_claim(ini, path, digest)
+        raise
+
+
 def _publish(ini, outputs):
     """Claim and write each output DDS that is not there yet."""
     for path, data in outputs.items():
@@ -650,17 +669,12 @@ def commit_pair(ini, original, patched, dds, payload, *, sources=None, extra=Non
             for path, data in new.items():
                 _verify_mask(path, _digest(data))
                 _refs(path, _digest(data))
-            _publish(ini, new)
-            try:
-                _write(ini, patched, replace=True, expected=original)
-            except BaseException:
-                for path, data in new.items():
-                    _forget_claim(ini, path, _digest(data))
-                raise
             added = {path.relative_to(ini.parent).as_posix(): _digest(data) for path, data in new.items()}
-            _write(state_path, _encode(dict(receipt, after=state["after"],
-                                            **({"extra": dict(receipt.get("extra", {}), **added)} if added else {}))),
-                   replace=True)
+            updated = dict(receipt, after=state["after"],
+                           **({"extra": dict(receipt.get("extra", {}), **added)} if added else {}))
+            _publish(ini, new)
+            _activate(ini, original, patched, {state_path: (state_path.read_bytes(), _encode(updated))},
+                      {path: _digest(data) for path, data in new.items()})
             if not new:
                 return f"Installed more draws in {ini}. Original backup: {backup}"
             return f"Installed {', '.join(map(str, new))} for more draws in {ini}. Original backup: {backup}"
@@ -678,6 +692,9 @@ def commit_pair(ini, original, patched, dds, payload, *, sources=None, extra=Non
                 state["extra"] = receipt["extra"]
             if original == patched and current == patched:
                 state["before"] = receipt["before"]
+                if owned.get(state["mask"]) == mask_hash:
+                    # Any mask of this installation may be chosen again, not only its first one.
+                    state.update(mask=receipt["mask"], mask_hash=receipt["mask_hash"])
             if state != receipt:
                 raise ValueError(f"Different OilSkin installation already recorded. Undo it first: {ini}")
         elif original == patched:
@@ -780,24 +797,20 @@ def commit_under_normal(ini, current, final, base_patched, dds, payload, more=No
         for path, digest in new.values():
             _verify_mask(path, digest)
             _refs(path, digest)
-        _publish(ini, {path: masks[path] for path, _ in new.values()})
-        try:
-            _write(ini, final, replace=True, expected=current)
-        except BaseException:
-            for path, digest in new.values():
-                _forget_claim(ini, path, digest)
-            raise
+        records = {}
         updated = dict(normal, after=_digest(final))
         if "rebind_hash" in normal:
             updated["rebind_hash"] = _normal_rebind_hash(final)
         if lower is not None:
             updated.update(original=b64encode(base_patched).decode("ascii"), before=_digest(base_patched))
             extra = dict(lower.get("extra", {}), **{relative: digest for relative, (_, digest) in new.items()})
-            _write(mask_path, _encode(dict(lower, after=_digest(base_patched), **({"extra": extra} if extra else {}))),
-                   replace=True)
+            records[mask_path] = (mask_path.read_bytes(), _encode(dict(
+                lower, after=_digest(base_patched), **({"extra": extra} if extra else {}))))
         elif new:
             updated["files"] = dict(normal["files"], **{relative: digest for relative, (_, digest) in new.items()})
-        _write(normal_path, _encode(updated), replace=True)
+        records[normal_path] = (normal_path.read_bytes(), _encode(updated))
+        _publish(ini, {path: masks[path] for path, _ in new.values()})
+        _activate(ini, current, final, records, dict(new.values()))
     return f"Installed {', '.join(path.name for path in masks)} for more draws in {ini}; the skin-detail layer was kept."
 
 
@@ -839,12 +852,7 @@ def add_character_slot(ini, name_picture, char_id):
             else:
                 updated["extra"] = dict(state.get("extra", {}), **{picture.relative_to(ini.parent).as_posix(): digest})
             _publish(ini, {picture: name_picture})
-            try:
-                _write(ini, patched, replace=True, expected=current)
-            except BaseException:
-                _forget_claim(ini, picture, digest)
-                raise
-            _write(path, _encode(updated), replace=True)
+            _activate(ini, current, patched, {path: (path.read_bytes(), _encode(updated))}, {picture: digest})
     return f"Added a character slot to {ini}"
 
 

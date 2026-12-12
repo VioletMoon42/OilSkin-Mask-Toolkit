@@ -96,6 +96,8 @@ class Message(str):
 
 
 ENGLISH = {
+    "파일이 읽기 전용이라 바꿀 수 없습니다. 파일 속성에서 ‘읽기 전용’을 끈 뒤 다시 시도하세요.":
+        "This file is read-only. Turn off Read-only in its file properties, then try again.",
     "INI 또는 복구 파일이 달라졌습니다. INI를 다시 열어 복구 가능 여부를 확인하세요.":
         "The INI or its rollback files changed. Reopen the INI before restoring.",
     "{backup}에서 {ini}를 복구했습니다. 직전 INI는 {saved}에 보관했습니다. DDS는 그대로입니다.":
@@ -444,6 +446,8 @@ ENGLISH = {
 
 # Simplified Chinese. Keys are the Korean source labels, as in ENGLISH.
 CHINESE = {
+    "파일이 읽기 전용이라 바꿀 수 없습니다. 파일 속성에서 ‘읽기 전용’을 끈 뒤 다시 시도하세요.":
+        "该文件为只读，无法修改。请在文件属性中取消“只读”，然后重试。",
     "INI 또는 복구 파일이 달라졌습니다. INI를 다시 열어 복구 가능 여부를 확인하세요.":
         "INI 或其恢复文件已更改。请重新打开 INI，确认能否恢复。",
     "{backup}에서 {ini}를 복구했습니다. 직전 INI는 {saved}에 보관했습니다. DDS는 그대로입니다.":

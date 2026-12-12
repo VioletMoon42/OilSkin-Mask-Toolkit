@@ -791,6 +791,77 @@ class CharacterSlots(ToolkitCase):
         self.assertEqual(self.slot(mod / "Body.ini")[1], self.slot(sub / "Body.ini")[1])
 
 
+class FailedWrites(ToolkitCase):
+    """An install that fails leaves the mod folder as it was (backups aside)."""
+
+    def files(self, mod):
+        return {p.name: p.read_bytes() for p in mod.iterdir() if not p.name.endswith(".bak")}
+
+    def test_read_only_ini(self):
+        mod = self.tmp / "mod"
+        ini = make_mod(mod)
+        before = self.files(mod)
+        ini.chmod(0o444)
+        self.addCleanup(ini.chmod, 0o644)
+        for effect in ("mask", "normal", "both"):
+            with self.subTest(effect):
+                code, out = cli(mod, "--ini", "Body.ini", "--draws", "1", *RECIPE, "--effect", effect, "--apply")
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"File is read-only: {ini.resolve()}", out)
+                self.assertEqual(self.files(mod), before)
+
+    def test_failed_record_write_restores_the_ini(self):
+        from unittest.mock import patch
+        import oilskin_install_files as files
+        from oilskin_mask_dds import dds_bytes
+        from oilskin_mod_install import make_plan
+
+        mask = Image.new("L", (64, 64))
+        mask.paste(255, (0, 0, 32, 64))
+        write = files._write
+
+        def more_parts(mod, ini):
+            return make_plan(mod, ini, [2], dds_bytes(mask)).apply
+
+        def slot(mod, ini):
+            return lambda: files.add_character_slot(ini, b"picture", 5)
+
+        detail = ("--effect", "normal")
+        cases = {
+            "more parts": ((), more_parts, files.STATE_SUFFIX),
+            "slot": ((), slot, files.STATE_SUFFIX),
+            "under detail, gloss record": (detail, more_parts, files.STATE_SUFFIX),
+            "under detail, detail record": (detail, more_parts, files.NORMAL_SUFFIX),
+            "slot on detail": (detail, slot, files.NORMAL_SUFFIX),
+        }
+        for name, (layer, action, suffix) in cases.items():
+            with self.subTest(name):
+                mod = self.tmp / re.sub(r"\W", "_", name)
+                ini = make_mod(mod)
+                original = ini.read_bytes()
+                self.install(mod, "--no-slot")
+                if layer:
+                    self.install(mod, "--no-slot", *layer)
+                before = self.files(mod)
+                run = action(mod, ini)
+                failed = []
+
+                def flaky(path, data, **options):
+                    if path.name.endswith(suffix) and options.get("replace") and not failed:
+                        failed.append(path)
+                        raise PermissionError("in use")
+                    return write(path, data, **options)
+
+                with patch.object(files, "_write", flaky), self.assertRaises(PermissionError):
+                    run()
+                self.assertTrue(failed)
+                self.assertEqual(self.files(mod), before)
+                for _ in range(2 if layer else 1):
+                    files.undo_install(ini)
+                self.assertEqual(ini.read_bytes(), original)
+                self.assertEqual(self.leftovers(mod), [])
+
+
 class TwoMasks(ToolkitCase):
     """One INI whose skin is in two textures (upper and lower body): a mask for each (3.2.1)."""
 
@@ -853,6 +924,17 @@ class TwoMasks(ToolkitCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(ini.read_bytes(), original)
         self.assertEqual(self.leftovers(mod), [])
+
+    def test_applying_either_mask_again_is_already_installed(self):
+        mod = self.tmp / "mod"
+        ini = make_mod(mod)
+        self.two(mod)
+        before = ini.read_bytes()
+        for draw in ("1", "2"):
+            with self.subTest(draw):
+                out = self.install(mod, draws=draw, recipe=("--grid", "2x2", "--cells", draw, "--diffuse", "BodyDiffuse.dds"))
+                self.assertIn("Already installed", out)
+                self.assertEqual(ini.read_bytes(), before)
 
     def test_under_a_skin_detail_layer(self):
         """Adding the upper body (a new mask) to an INI whose lower body has shine and skin detail.
