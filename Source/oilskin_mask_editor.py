@@ -456,6 +456,11 @@ class Editor:
             self.source.set(self.SAME)
         if self.loaded and self.loaded[1] == previous_same:
             self.loaded = (self.loaded[0], self.SAME)
+        for state in self.tab_states.values():
+            if state["source"] == previous_same:
+                state["source"] = self.SAME
+            if state["loaded"] and state["loaded"][1] == previous_same:
+                state["loaded"] = (state["loaded"][0], self.SAME)
         self.update_choices()
         # Only an empty canvas contains translatable text; keep the current painted frame otherwise.
         if self.base is None:
@@ -803,7 +808,13 @@ class Editor:
             return
         try:
             columns, rows = self.grid_dimensions()
-            self.commit_tiles(columns, rows, parse_cells(self.tile_numbers.get()))
+            try:
+                cells = parse_cells(self.tile_numbers.get())
+            except ValueError:
+                cells = None
+            if cells is None or cells[-1] > columns * rows:
+                raise ValueError(tr("1~{last} 사이의 칸 번호를 입력하세요. 예: 1, 3-4", last=columns * rows))
+            self.commit_tiles(columns, rows, cells)
         except ValueError as error:
             self.message.showerror(tr("칸 번호 확인"), str(error), parent=self.window)
 

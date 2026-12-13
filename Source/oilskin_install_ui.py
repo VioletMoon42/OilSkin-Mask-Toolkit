@@ -175,13 +175,13 @@ class InstallWindow:
         self.groups = []
         self.group_vars = []
         self.skin_indexes = []  # texture groups that look like skin: tagged, and checked on a fresh INI
-        self.edited_many = {}   # texture group index -> MaskSelection, when several textures get a mask each
+        self.edited = {}        # texture group index (None: parts in no group) -> MaskSelection from the editor
         self.pictures = {}      # texture path -> small copy, to tell textures with the same picture
         self.similarities = {}  # (texture path, texture path) -> share of the same picture, 0 to 1
         self.coverages = {}     # mask DDS bytes of the plan on show -> decoded mask
         self.preferred_atlas = None
         self.range_anchor = None
-        self.shown_bytes = self.plan = self.source_stamp = self.edited = None
+        self.shown_bytes = self.plan = self.source_stamp = None
         self.detail_preview = None
         self.ini_name = tk.StringVar(window)
         self.folder_name = tk.StringVar(window)
@@ -250,13 +250,12 @@ class InstallWindow:
         for key, heading in self.headings:
             self.draws.heading(key, text=tr(heading))
         self.show_groups()
-        # Only our fallback labels are translated. Preserve comments supplied by the mod.
         if self.search.get().strip():
             self.filter_rows()
         else:
             for draw in self.rows:
-                if draw.label == "(unlabelled)" and self.draws.exists(str(draw.id)):
-                    self.draws.set(str(draw.id), "part", tr("주석 없음"))
+                if self.draws.exists(str(draw.id)):
+                    self.draws.set(str(draw.id), "part", self.row_label(draw))
         if self.plan and not self.plan.diff:
             self.diff.configure(state="normal")
             self.diff.delete("1.0", "end")
@@ -583,7 +582,7 @@ class InstallWindow:
         jobs = self.texture_jobs()
         if mode == "edit" and len(jobs) > 1:
             need = [i for i, ids in jobs if self.job_mask(ids) is None]
-            done = all(i in self.edited_many for i in need)
+            done = all(i in self.edited for i in need)
             self.edit_label.set("마스크 다시 편집…" if need and done else "마스크 편집기 열기…")
             if need:
                 self.edit_button.pack(side="left")
@@ -594,9 +593,10 @@ class InstallWindow:
                 self.mask_hint.set("{hint}\n광택이 이미 있는 텍스처는 그 마스크를 그대로 씁니다.",
                                    hint=Message(self.mask_hint.key, **self.mask_hint.fields))
         elif mode == "edit":
-            self.edit_label.set("마스크 다시 편집…" if self.edited else "마스크 편집기 열기…")
+            ready = jobs[0][0] in self.edited
+            self.edit_label.set("마스크 다시 편집…" if ready else "마스크 편집기 열기…")
             self.edit_button.pack(side="left")
-            self.mask_hint.set("편집한 마스크가 준비되었습니다." if self.edited else "피부 텍스처에서 광택을 줄 곳을 색상, 브러시 또는 아틀라스 칸으로 고릅니다.")
+            self.mask_hint.set("편집한 마스크가 준비되었습니다." if ready else "피부 텍스처에서 광택을 줄 곳을 색상, 브러시 또는 아틀라스 칸으로 고릅니다.")
         elif mode == "file":
             self.source_entry.pack(side="left", fill="x", expand=True)
             self.browse_button.pack(side="right", padx=(6, 0))
@@ -643,8 +643,8 @@ class InstallWindow:
         self.groups, self.preferred_atlas = [], None
         self.skin_indexes = []
         self.range_anchor = None
-        self.edited = self.shown_bytes = None
-        self.edited_many = {}
+        self.shown_bytes = None
+        self.edited = {}
         self.pictures, self.similarities = {}, {}
         self.share_mask.set(False)
         self.search.set("")
@@ -897,8 +897,29 @@ class InstallWindow:
         return [(split[0][0] if split else None, sorted(self.checked))]
 
     def job_mask(self, ids):
-        """The mask that already connects some of these parts, or None."""
-        return next((self.hook_masks[i] for i in ids if i in self.hook_masks), None)
+        """The mask that already connects some of these parts or others of their texture, or None."""
+        texture = [i for _, group_ids in self.groups if set(group_ids) & set(ids) for i in group_ids]
+        return next((self.hook_masks[i] for i in (*ids, *texture) if i in self.hook_masks), None)
+
+    def connection(self):
+        """(texture group, its connected mask or None) when the checked parts are of one texture."""
+        jobs = self.texture_jobs()
+        if len(jobs) == 1 and jobs[0][0] is not None:
+            return jobs[0][0], self.job_mask(jobs[0][1])
+
+    def follow_connection(self):
+        """On a connected INI, use the checked texture's own mask, or start a new one."""
+        if not self.hook_masks or self.connection() is None:
+            return
+        index, mask = self.connection()
+        if mask is not None:
+            self.mode.set("file")
+            self.source.set(str(mask))
+        else:
+            self.mode.set("edit")
+            self.source.set("")
+            self.message.set("{name}에는 아직 광택이 없습니다. ‘다음 · 마스크 선택’에서 이 텍스처의 마스크를 새로 만드세요.",
+                             name=self.groups[index][0][0].name)
 
     def texture_changed(self, index):
         self.filter_rows()
@@ -921,26 +942,20 @@ class InstallWindow:
         if len(same) > 1 and len(self.split_jobs()) == 1:
             self.message.set("그림이 같은 텍스처 {count}개라 마스크 하나로 처리합니다. 부위 {parts}개를 체크했습니다.",
                              count=len(same), parts=len(self.checked))
-        if self.hook_masks:
-            # An INI can carry one mask per texture (upper and lower body in separate textures, say).
-            mask = self.job_mask(sorted(self.checked))
-            if mask is not None:
-                self.mode.set("file")
-                self.source.set(str(mask))
-            else:
-                self.mode.set("edit")
-                self.source.set("")
-                self.message.set("{name}에는 아직 광택이 없습니다. ‘다음 · 마스크 선택’에서 이 텍스처의 마스크를 새로 만드세요.",
-                                 name=files[0].name)
+        # An INI can carry one mask per texture (upper and lower body in separate textures, say).
+        self.follow_connection()
+
+    def row_label(self, draw):
+        """The part's comment from the mod as it is, with our own marks in the current language."""
+        label = draw.label if draw.label != "(unlabelled)" else tr("주석 없음")
+        return label + "  ·  " + tr("광택 연결됨") if draw.id in self.hooked else label
 
     def filter_rows(self, *_):
         focus = self.draws.focus()
         self.draws.delete(*self.draws.get_children())
         query = self.search.get().strip().casefold()
         for d in self.rows:
-            label = d.label if d.label != "(unlabelled)" else tr("주석 없음")
-            if d.id in self.hooked:
-                label += "  ·  " + tr("광택 연결됨")
+            label = self.row_label(d)
             if query and query not in f"{d.id} {label} {d.section} {d.count} {d.first}".casefold():
                 continue
             self.draws.insert("", "end", iid=str(d.id), tags=("checked",) if d.id in self.checked else (),
@@ -984,7 +999,7 @@ class InstallWindow:
         if not item:
             return "break"
         visible = self.draws.get_children()
-        before = self.checked.copy()
+        before, connection = self.checked.copy(), self.connection()
         if state & SHIFT_MASK:
             self.range_anchor = self.range_anchor or item
             start, end = sorted((visible.index(self.range_anchor), visible.index(item)))
@@ -1002,6 +1017,8 @@ class InstallWindow:
             self.draws.set(str(number), "check", "✓" if checked else "□")
         self.draws.selection_set([row for row in visible if int(row) in self.checked])
         self.selection_changed()
+        if self.checked and (not before or self.connection() != connection):
+            self.follow_connection()   # another texture now; a mask chosen by hand stays otherwise
         return "break"
 
     def selection_changed(self):
@@ -1043,10 +1060,12 @@ class InstallWindow:
         jobs = self.texture_jobs()
         if len(jobs) > 1:
             return self.edit_masks(jobs)
-        selection = self.run_editor(previous=self.edited, prefer=self.preferred_atlas)
+        index = jobs[0][0]
+        selection = self.run_editor(previous=self.edited.get(index),
+                                    prefer=self.preferred_atlas if index is None else self.groups[index][0][0])
         if selection is None or selection is False:
             return False
-        self.edited = selection
+        self.edited[index] = selection
         self.update_mode()
         return True
 
@@ -1055,7 +1074,7 @@ class InstallWindow:
         need = [index for index, ids in jobs if self.job_mask(ids) is None]
         if not need:
             return True
-        textures = [(self.groups[i][0][0].name, self.groups[i][0][0], self.edited_many.get(i)) for i in need]
+        textures = [(self.groups[i][0][0].name, self.groups[i][0][0], self.edited.get(i)) for i in need]
         if len(textures) == 1:
             chosen = self.run_editor(previous=textures[0][2], prefer=textures[0][1])
             chosen = [chosen] if chosen is not None and chosen is not False else chosen
@@ -1063,20 +1082,20 @@ class InstallWindow:
             chosen = self.run_editor(textures=textures)
         if chosen is None or chosen is False:
             return False
-        self.edited_many.update(zip(need, chosen))
+        self.edited.update(zip(need, chosen))
         self.update_mode()
         return True
 
     def plan_textures(self, ini, jobs):
         """One plan that connects each texture with its own mask, or None if a mask is still missing."""
-        if any(i not in self.edited_many for i, ids in jobs if self.job_mask(ids) is None) and not self.edit_masks(jobs):
+        if any(i not in self.edited for i, ids in jobs if self.job_mask(ids) is None) and not self.edit_masks(jobs):
             self.message.set("편집을 마친 뒤 미리보기를 열 수 있습니다.")
             return None
         plan = None
         for index, ids in jobs:
             existing = self.job_mask(ids)
             payload = (prepare_mask(self.root, source=existing) if existing is not None else
-                       selection_payload(self.edited_many[index].mask, "mask"))
+                       selection_payload(self.edited[index].mask, "mask"))
             plan = make_plan(self.root, ini, ids, payload,
                              mask_name=self.mask_name.get().strip() or "OilSkin_Body_Mask.dds",
                              mask_source=existing, panel_name=self.panel_name.get().strip() or None, after=plan)
@@ -1100,7 +1119,8 @@ class InstallWindow:
         else:
             self.conflict_location.set("{file} · [{section}] · {line}행", file=error.path.name,
                                        section=error.section, line=error.line)
-        if error.kind == "normal":
+        many = len(self.texture_jobs()) > 1   # skin detail is made for one texture at a time
+        if error.kind == "normal" or many:
             self.conflict_normal.pack_forget()
         else:
             self.conflict_normal.pack(anchor="w", before=self.conflict_back, pady=(4, 5))
@@ -1117,12 +1137,14 @@ class InstallWindow:
             else:
                 self.conflict_help.set("자동 복구에 쓸 설치 기록이나 확인된 백업이 없습니다. 처음부터 다시 하려면 직접 보관한 원본 INI를 사용하세요.")
             self.conflict_undo.pack_forget()
+        if many and error.kind != "normal":
+            self.conflict_help.set("텍스처를 여러 개 골랐을 때는 잔결 노말만 만들 수 없습니다. 적용 부위로 돌아가 텍스처를 하나만 고르세요.")
         self.review_content.pack_forget()
         self.conflict_panel.pack(fill="both", expand=True)
         self.tabs.tab(self.review, state="normal")
         self.tabs.select(self.review)
         self.message.set("이번 미리보기에서는 파일을 변경하지 않았습니다.")
-        (self.conflict_normal if error.kind != "normal" else
+        (self.conflict_normal if error.kind != "normal" and not many else
          self.conflict_undo if recoverable else self.conflict_back).focus_set()
 
     def preview_normal_only(self):
@@ -1153,10 +1175,10 @@ class InstallWindow:
                     mask = prepare_mask(self.root, source=path)
                     self.source_stamp = (path, stat.st_size, stat.st_mtime_ns)
                 elif self.mode.get() == "edit":
-                    if self.edited is None and not self.edit_mask():
+                    if jobs[0][0] not in self.edited and not self.edit_mask():
                         self.message.set("편집을 마친 뒤 미리보기를 열 수 있습니다.")
                         return
-                    mask = selection_payload(self.edited.mask, self.effect.get())
+                    mask = selection_payload(self.edited[jobs[0][0]].mask, self.effect.get())
                 else:
                     mask = prepare_mask(self.root, effect=self.effect.get())
                 chosen = set(self.checked)

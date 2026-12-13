@@ -336,6 +336,92 @@ class Gui(WindowCase):
         self.assertEqual(self.ini.read_bytes(), original)
         self.assertFalse((self.mod / "OilSkin_Body_Mask_2.dds").exists())
 
+    def selection(self, box):
+        from PIL import ImageDraw
+        from oilskin_mask_editor import MaskSelection
+        mask = Image.new("L", (64, 64))
+        ImageDraw.Draw(mask).rectangle(box, fill=255)
+        return MaskSelection(self.mod / "BodyDiffuse.dds", None, (), mask)
+
+    def test_an_edited_mask_stays_with_its_texture(self):
+        app = self.app
+        self.two_textures()
+        upper, lower = app.group_buttons.winfo_children()
+        masks = {"UpperBodyDiffuse.dds": self.selection((0, 0, 31, 31)), "LowerBodyDiffuse.dds": self.selection((32, 32, 63, 63))}
+        with mock.patch.object(install_ui, "select_mask", side_effect=lambda *_, prefer, **__: masks[prefer.name]) as opened, \
+                mock.patch.object(messagebox, "showerror") as shown:
+            lower.invoke()
+            app.preview()
+            first = app.plan.payload
+            lower.invoke(), upper.invoke()
+            self.assertEqual(app.checked, {2, 3})
+            app.preview()
+            self.assertEqual(opened.call_count, 2)
+            self.assertIsNone(opened.call_args.kwargs["previous"])
+            self.assertNotEqual(app.plan.payload, first)
+            # Both masks are kept: going back, or applying both together, asks for nothing again.
+            lower.invoke(), upper.invoke()
+            app.preview()
+            self.assertEqual((app.plan.draw_ids, app.plan.payload), ((1,), first))
+            lower.invoke()
+            app.preview()
+            self.assertEqual(len(app.plan.masks()), 2)
+            self.assertEqual(opened.call_count, 2)
+            self.assertFalse(shown.called, shown.call_args)
+
+    def test_list_checks_follow_the_connected_texture(self):
+        app = self.app
+        self.preview_and_apply(ids=(2,))
+        app.groups = [([self.mod / "UpperBodyDiffuse.dds"], [1]), ([self.mod / "LowerBodyDiffuse.dds"], [2, 3])]
+        app.checked = set()
+        app.show_groups()
+        app.selection_changed()
+        app.toggle_row("3")   # the connected texture: its own mask
+        self.assertEqual((app.mode.get(), Path(app.source.get()).name), ("file", "OilSkin_Body_Mask.dds"))
+        app.source.set("Mask.dds")
+        app.toggle_row("2")   # same texture: a mask chosen by hand stays
+        self.assertEqual(app.source.get(), "Mask.dds")
+        app.toggle_row("2"), app.toggle_row("3"), app.toggle_row("1")
+        self.assertEqual((app.checked, app.mode.get(), app.source.get()), ({1}, "edit", ""))
+        app.toggle_row("3")   # both: only the texture without gloss needs a new mask
+        with mock.patch.object(install_ui, "select_mask", return_value=self.selection((32, 0, 63, 31))) as opened, \
+                mock.patch.object(messagebox, "showerror") as shown:
+            app.preview()
+            self.assertFalse(shown.called, shown.call_args)
+        self.assertEqual(opened.call_args.kwargs["prefer"].name, "UpperBodyDiffuse.dds")
+        self.assertEqual([path.name for path in app.plan.masks()], ["OilSkin_Body_Mask_2.dds", "OilSkin_Body_Mask.dds"])
+
+    def test_conflict_with_several_textures_does_not_offer_detail_only(self):
+        self.ini.write_bytes(self.ini.read_bytes().replace(
+            b"drawindexed = 300, 0, 0", b"ps-t126 = ResourceBodyDiffuse\r\ndrawindexed = 300, 0, 0"))
+        app = self.app
+        app.load_draws()
+        self.two_textures()
+        masks = [self.selection((0, 0, 31, 31)), self.selection((32, 32, 63, 63))]
+        with mock.patch.object(install_ui, "select_mask", return_value=masks):
+            app.preview()
+            self.window.update()
+            self.assertTrue(app.conflict_panel.winfo_ismapped())
+            self.assertFalse(app.conflict_normal.winfo_ismapped())
+            self.assertIn("하나만", app.conflict_help.get())
+            app.group_buttons.winfo_children()[1].invoke()
+            app.preview()
+            self.window.update()
+            self.assertTrue(app.conflict_normal.winfo_ismapped())
+
+    def test_language_switch_keeps_the_connected_mark(self):
+        import re
+        self.ini.write_bytes(re.sub(rb"; (Body|Arms|Legs) \(\d+\)\r\n\s*", b"", self.ini.read_bytes()))
+        app = self.app
+        app.load_draws()
+        self.preview_and_apply()
+        with mock.patch.object(oilskin_i18n, "_preference_path", return_value=self.tmp / "language.txt"):
+            for _ in range(3):
+                app.ui.toggle()
+                self.assertEqual(app.draws.set("1", "part"),
+                                 oilskin_i18n.tr("주석 없음") + "  ·  " + oilskin_i18n.tr("광택 연결됨"))
+                self.assertEqual(app.draws.set("2", "part"), oilskin_i18n.tr("주석 없음"))
+
     def test_textures_with_the_same_picture_share_a_mask_by_themselves(self):
         """Some mods give one picture two names (AstraTorsoA and AstraLegsA). That is one mask."""
         import shutil
@@ -479,6 +565,38 @@ class EditorGui(WindowCase):
         self.assertEqual([sel.atlas.name for sel in editor.result], ["BodyDiffuse.dds", "LowerBodyDiffuse.dds"])
         self.assertEqual(list(editor.result[0].mask.getdata()), list(upper.getdata()))
         self.assertNotEqual(editor.result[1].mask.getbbox(), None)
+
+    def test_hidden_tab_follows_a_language_switch(self):
+        from oilskin_mod_files import dds_resources
+        mod = self.mod.resolve()
+        (mod / "LowerBodyDiffuse.dds").write_bytes((mod / "BodyDiffuse.dds").read_bytes())
+        with mock.patch.object(oilskin_i18n, "_preference_path", return_value=self.tmp / "language.txt"):
+            editor = self.module.Editor(tk.Toplevel(self.window), mod, dds_resources(mod), textures=[
+                ("Upper", mod / "BodyDiffuse.dds", None), ("Lower", mod / "LowerBodyDiffuse.dds", None)])
+            self.window.update()
+            editor.tab.set(1)
+            editor.switch_tab()
+            self.window.update()
+            editor.ui.toggle()
+            editor.tab.set(0)
+            editor.switch_tab()
+            self.assertEqual(editor.source.get(), editor.SAME)
+            editor.atlas.set(next(k for k, path in editor.paths.items() if path.name == "BodyNormalMap.dds"))
+            with mock.patch.object(editor.message, "showerror") as shown, \
+                    mock.patch.object(editor.message, "askyesno", return_value=True):
+                editor.load_maps()
+                self.assertFalse(shown.called, shown.call_args)
+            self.assertEqual(editor.loaded, (editor.atlas.get(), editor.SAME))
+            self.window.update()
+            editor.ui.toggle(), editor.ui.toggle()
+
+    def test_wrong_cell_numbers_are_explained_in_the_window_language(self):
+        for text in ("9", "x", "3-1", ""):
+            self.editor.tile_numbers.set(text)
+            with mock.patch.object(self.editor.message, "showerror") as shown:
+                self.editor.apply_tile_numbers()
+            self.assertIn(oilskin_i18n.tr("1~{last} 사이의 칸 번호를 입력하세요. 예: 1, 3-4", last=4), shown.call_args.args)
+        self.assertEqual(self.editor.edits, [])
 
     def test_close_asks_only_when_there_is_unsaved_work(self):
         editor = self.editor

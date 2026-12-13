@@ -96,6 +96,9 @@ class Message(str):
 
 
 ENGLISH = {
+    "텍스처를 여러 개 골랐을 때는 잔결 노말만 만들 수 없습니다. 적용 부위로 돌아가 텍스처를 하나만 고르세요.":
+        "Skin detail alone cannot be made for several textures at once. Go back to the parts and choose one texture.",
+    "1~{last} 사이의 칸 번호를 입력하세요. 예: 1, 3-4": "Enter cell numbers from 1 to {last}, for example 1, 3-4.",
     "파일이 읽기 전용이라 바꿀 수 없습니다. 파일 속성에서 ‘읽기 전용’을 끈 뒤 다시 시도하세요.":
         "This file is read-only. Turn off Read-only in its file properties, then try again.",
     "INI 또는 복구 파일이 달라졌습니다. INI를 다시 열어 복구 가능 여부를 확인하세요.":
@@ -446,6 +449,9 @@ ENGLISH = {
 
 # Simplified Chinese. Keys are the Korean source labels, as in ENGLISH.
 CHINESE = {
+    "텍스처를 여러 개 골랐을 때는 잔결 노말만 만들 수 없습니다. 적용 부위로 돌아가 텍스처를 하나만 고르세요.":
+        "选择多张贴图时无法只生成细纹法线。请返回应用部位，只选择一张贴图。",
+    "1~{last} 사이의 칸 번호를 입력하세요. 예: 1, 3-4": "请输入 1~{last} 之间的格子编号，例如 1, 3-4。",
     "파일이 읽기 전용이라 바꿀 수 없습니다. 파일 속성에서 ‘읽기 전용’을 끈 뒤 다시 시도하세요.":
         "该文件为只读，无法修改。请在文件属性中取消“只读”，然后重试。",
     "INI 또는 복구 파일이 달라졌습니다. INI를 다시 열어 복구 가능 여부를 확인하세요.":
