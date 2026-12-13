@@ -861,6 +861,71 @@ class FailedWrites(ToolkitCase):
                 self.assertEqual(ini.read_bytes(), original)
                 self.assertEqual(self.leftovers(mod), [])
 
+    def test_failed_dds_write_drops_the_new_masks(self):
+        from unittest.mock import patch
+        import oilskin_install_files as files
+        from oilskin_mod_install import make_plan
+        from oilskin_mask_dds import dds_bytes
+
+        write = files._write
+        # A full disk, and another program that creates the file first (its file must stay).
+        for name, error in (("full", OSError("disk full")), ("raced", FileExistsError("exists"))):
+            for layer in ((), ("--effect", "normal")):
+                with self.subTest(name, layer=layer):
+                    mod = self.tmp / f"{name}{len(layer)}"
+                    ini = make_mod(mod)
+                    original = ini.read_bytes()
+                    self.install(mod, "--no-slot")
+                    if layer:
+                        self.install(mod, "--no-slot", *layer)
+                    before = self.files(mod)
+                    masks = []
+                    for box in ((32, 0, 64, 32), (0, 32, 32, 64), (32, 32, 64, 64)):
+                        mask = Image.new("L", (64, 64))
+                        mask.paste(255, box)
+                        masks.append(dds_bytes(mask))
+                    plan = make_plan(mod, ini, [2], masks[0])
+                    plan = make_plan(mod, ini, [3], masks[1], after=plan)
+                    last = list(plan.masks())[-1]
+
+                    def flaky(path, data, **options):
+                        if path == last:
+                            if name == "raced":
+                                last.write_bytes(b"theirs")
+                            raise error
+                        return write(path, data, **options)
+
+                    with patch.object(files, "_write", flaky), self.assertRaises(type(error)):
+                        plan.apply()
+                    if name == "raced":
+                        self.assertEqual(last.read_bytes(), b"theirs")
+                        last.unlink()
+                    self.assertEqual(self.files(mod), before)
+                    # Edited masks under the same names are not blocked by what the failure left.
+                    plan = make_plan(mod, ini, [2], masks[2])
+                    make_plan(mod, ini, [3], masks[0], after=plan).apply()
+                    for _ in range(2 if layer else 1):
+                        files.undo_install(ini)
+                    self.assertEqual(ini.read_bytes(), original)
+                    self.assertEqual(self.leftovers(mod), [])
+
+    def test_unreadable_gate_dds_is_a_plain_error(self):
+        from oilskin_bc7 import dds_header
+
+        mod = self.tmp / "mod"
+        make_mod(mod)
+        header = bytearray(dds_header(64, 64))
+        header[128:132] = (24).to_bytes(4, "little")  # R10G10B10A2, which Pillow cannot decode
+        (mod / "Gate.dds").write_bytes(bytes(header) + bytes(64 * 64 * 4))
+        (mod / "UV.buf").write_bytes(np.random.default_rng(1).random((600, 2), dtype="<f4").tobytes())
+        code, out = cli(mod, "--include", "1", "--uv-buffer", str(mod / "UV.buf"), "--uv-stride", "8",
+                        "--uv-offset", "0", "--uv-format", "float2", "--size", "64", "-o", str(mod / "Mask.dds"),
+                        "--gate-dds", str(mod / "Gate.dds"), "--gate", "R:0:255", script="oilskin_draw_mask.py")
+        self.assertEqual(code, 2, out)
+        self.assertIn("Error: ", out)
+        self.assertIn("DXGI", out)
+        self.assertNotIn("Traceback", out)
+
 
 class TwoMasks(ToolkitCase):
     """One INI whose skin is in two textures (upper and lower body): a mask for each (3.2.1)."""

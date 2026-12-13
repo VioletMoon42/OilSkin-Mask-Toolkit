@@ -1,7 +1,7 @@
 ﻿"""Install a generated DDS and patched INI together; undo restores the original INI."""
 
 from base64 import b64decode, b64encode
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, suppress
 from itertools import count
 import hashlib
 import json
@@ -606,19 +606,27 @@ def _activate(ini, current, patched, records, new):
 
 
 def _publish(ini, outputs):
-    """Claim and write each output DDS that is not there yet."""
-    for path, data in outputs.items():
-        digest = _digest(data)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        exists = _verify_mask(path, digest)
-        _claim(ini, path, digest, exists)
-        if not exists:
-            try:
-                _write(path, data)
-            except FileExistsError:
-                # An external writer won the creation race; its file must survive rollback.
-                _release(ini, path, _refs(path, digest), remove_owned=False)
-                raise
+    """Claim and write each output DDS that is not there yet. If one fails, drop them all."""
+    claimed = {}
+    try:
+        for path, data in outputs.items():
+            digest = _digest(data)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            exists = _verify_mask(path, digest)
+            claimed[path] = digest
+            _claim(ini, path, digest, exists)
+            if not exists:
+                try:
+                    _write(path, data)
+                except FileExistsError:
+                    # An external writer won the creation race; its file must survive rollback.
+                    _release(ini, path, _refs(path, digest), remove_owned=False)
+                    raise
+    except BaseException:
+        for path, digest in claimed.items():
+            with suppress(OSError):  # Report the first error, and still clean up the others.
+                _forget_claim(ini, path, digest)
+        raise
 
 
 def commit_pair(ini, original, patched, dds, payload, *, sources=None, extra=None, more=None):

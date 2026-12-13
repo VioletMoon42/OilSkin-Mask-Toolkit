@@ -345,7 +345,7 @@ def main(argv=None):
             raise ValueError("No selected UV pixels remain after exclusions.")
         write_new(args.output, dds_bytes(mask))
         print(f"Created {args.output.resolve()} ({mask.width} x {mask.height})")
-    except (ValueError, OSError) as error:
+    except (OSError, ValueError, NotImplementedError, Image.DecompressionBombError) as error:
         parser.exit(2, f"Error: {error}\n")
 
 
