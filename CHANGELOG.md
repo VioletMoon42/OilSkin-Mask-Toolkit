@@ -3,6 +3,28 @@
 창 제목과 `Apply_OilSkin_Mod.py --version`에서 지금 쓰는 버전을 확인할 수 있습니다.
 The window title and `Apply_OilSkin_Mod.py --version` show the version in use.
 
+## 3.3.3 · 2026-12-13
+
+### 한국어
+
+- **편집한 마스크가 다른 텍스처에 쓰이지 않습니다.** 텍스처 하나의 마스크를 직접 편집한 뒤 다른 텍스처로 바꿔 체크하면 앞 마스크가 그대로 쓰였습니다. 이제 텍스처마다 따로 보관합니다.
+- 이미 광택이 연결된 INI에서 목록으로 부위를 체크해도 그 텍스처의 마스크를 따라갑니다. 아직 광택이 없는 텍스처면 새 마스크를 만듭니다.
+- INI가 읽기 전용이면 그렇다고 알려 주고, 모드 폴더에 임시 파일을 남기지 않습니다.
+- 적용 중에 마스크나 설치 기록을 저장하지 못하면 INI와 새로 만든 파일을 적용 전으로 되돌립니다.
+- 텍스처를 여러 개 골랐을 때 동작하지 않던 ‘잔결 노말만 미리보기’를 숨기고 이유를 알려 줍니다.
+- 언어를 바꿔도 편집기의 다른 탭에서 오류가 나지 않고, 부위 목록의 ‘광택 연결됨’ 표시가 남습니다. 칸 번호 안내도 화면 언어로 나옵니다.
+- 명령줄: 두 번째 텍스처의 마스크를 다시 적용하면 ‘이미 설치됨’으로 나오고, `--gate-dds`에 읽을 수 없는 DDS를 주면 짧게 안내합니다.
+
+### English
+
+- **An edited mask is no longer used for another texture.** If you edited the mask of one texture and then checked a different one, the first mask was used for it. Each texture now keeps its own.
+- On an INI that already has shine, checking parts in the list follows the mask of their texture too. A texture without shine starts a new mask.
+- A read-only INI is reported as such, and no temporary file is left in the mod folder.
+- If a mask or the installation record cannot be saved while applying, the INI and the new files are put back as they were.
+- With several textures checked, “Preview skin detail only” did nothing useful. It is hidden now, with the reason.
+- Switching the language no longer breaks the other tabs of the mask editor or removes the shine mark from the part list. Wrong cell numbers are explained in the window's language.
+- Command line: applying the mask of a second texture again reports “Already installed”, and `--gate-dds` explains a DDS it cannot read.
+
 ## 3.3.2 · 2026-12-06
 
 ### 한국어
