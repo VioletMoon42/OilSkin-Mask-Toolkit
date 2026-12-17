@@ -253,10 +253,13 @@ class AddDraws(ToolkitCase):
         self.assertEqual(len(re.findall(rb"run = CommandListOilSkinSlotTK[0-9A-F]{16}Begin\r\n", second)), 2)
         self.assertEqual(second.count(b"OilSkinMaskToolkit slot begin"), 1)
         self.assertEqual(second.count(b"OilSkinMaskToolkit v3 begin"), 1)
-        # Selecting a connected draw again changes nothing; a third joins the other arm of the toggle.
+        # Selecting a connected draw again changes nothing; a third joins the other arm of the toggle,
+        # coalescing all three pure-skin draws into one span hook while keeping all three draws wired.
+        from oilskin_ini_patch import hooked_lines
         self.install(mod, "--mask", "OilSkin_Body_Mask.dds", draws="1,2,3", recipe=())
         third = ini.read_bytes()
-        self.assertEqual(len(hooks.findall(third)), 3)
+        self.assertEqual(len(hooked_lines(third)), 3)
+        self.assertEqual(len(hooks.findall(third)), 1)
         code, out = cli(mod, "--ini", "Body.ini", "--undo")
         self.assertEqual(code, 0, out)
         self.assertEqual(ini.read_bytes(), original)

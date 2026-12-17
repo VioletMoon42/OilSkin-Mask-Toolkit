@@ -639,5 +639,74 @@ class EditorGui(WindowCase):
         self.assertIsNone(editor.mask.getbbox())
 
 
+class OptimizeGuiTests(WindowCase):
+    def _make_legacy_mod(self, folder, token="1122334455667788"):
+        from test_oilskin_optimize import _legacy_per_draw_patch
+        from oilskin_mask_dds import dds_bytes
+        ini = make_mod(folder)
+        raw = ini.read_bytes()
+        legacy = _legacy_per_draw_patch(raw, token=token, hook_draw_indices=(0, 1, 2), with_slot=True)
+        ini.write_bytes(legacy)
+        img = Image.new("L", (64, 64), 0)
+        img.paste(255, (0, 0, 32, 32))
+        (folder / "OilSkin_Body_Mask.dds").write_bytes(dds_bytes(img))
+        (folder / f"OilSkin_Name_{token[:8]}.dds").write_bytes(dds_bytes(Image.new("L", (16, 16), 255)))
+        return ini
+
+    def test_single_mod_optimize_button_upgrades_legacy_hook_and_dds(self):
+        import struct
+        self._make_legacy_mod(self.mod)
+        app = install_ui.InstallWindow(self.window, self.mod, self.ini)
+        self.window.update()
+        self.assertFalse(app.optimize_button.instate(["disabled"]))
+        with mock.patch.object(messagebox, "askyesno", return_value=True), \
+                mock.patch.object(messagebox, "showerror") as failed:
+            app.optimize_current()
+            self.assertFalse(failed.called, failed.call_args)
+        self.window.update()
+        self.assertTrue(app.optimize_button.instate(["disabled"]))
+        patched = self.ini.read_text(encoding="utf-8")
+        self.assertEqual(patched.count("run = CommandListOilSkinMaskTK1122334455667788Begin"), 1)
+        fmt = struct.unpack_from("<I", (self.mod / "OilSkin_Body_Mask.dds").read_bytes(), 128)[0]
+        self.assertEqual(fmt, 80)
+        ini_baks = [p.name for p in self.mod.iterdir() if ".ini.bak" in p.name]
+        dds_baks = [p.name for p in self.mod.iterdir() if ".dds.bak" in p.name]
+        self.assertEqual(len(ini_baks), 1)
+        self.assertEqual(dds_baks, [])
+
+    def test_batch_optimize_window_preview_table_and_selective_apply(self):
+        mods = self.tmp / "Mods"
+        mod_a = mods / "1.0 CharA"
+        mod_b = mods / "1.1 CharB"
+        mod_manual = mods / "1.2 CharManual"
+        self._make_legacy_mod(mod_a, token="AAAAAAAAAAAAAAAA")
+        self._make_legacy_mod(mod_b, token="BBBBBBBBBBBBBBBB")
+        manual_ini = make_mod(mod_manual)
+        manual_ini.write_text(
+            manual_ini.read_text(encoding="utf-8") + "\nrun = CommandList\\KatFXMatcap\\OilSkin\n",
+            encoding="utf-8",
+        )
+        app = install_ui.InstallWindow(self.window, mod_a, mod_a / "Body.ini")
+        self.window.update()
+        batch = install_ui.BatchOptimizeWindow(self.window, mods, on_done=app.load_draws)
+        self.window.update()
+        rows = batch.tree.get_children()
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(len(batch.selected), 2)
+        # Keep only the first mod checked and apply
+        first_idx = min(batch.selected)
+        batch.selected = {first_idx}
+        batch.populate_rows()
+        with mock.patch.object(messagebox, "askyesno", return_value=True), \
+                mock.patch.object(messagebox, "showinfo") as info, \
+                mock.patch.object(messagebox, "showerror") as failed:
+            batch.apply_selected()
+            self.assertFalse(failed.called, failed.call_args)
+            self.assertTrue(info.called)
+        # Re-scan now leaves only 1 optimizable mod
+        self.assertEqual(len(batch.selected), 1)
+        batch.destroy()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

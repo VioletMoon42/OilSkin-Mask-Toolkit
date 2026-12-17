@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 
-__version__ = "3.3.3"  # Shown in window titles, --version and error reports.
+__version__ = "3.4.0"  # Shown in window titles, --version and error reports.
 
 
 def _preference_path():
@@ -444,6 +444,83 @@ ENGLISH = {
         '{name} applied · Press F10 in game to check it.\nSkin textures without gloss yet are checked: {texture}. Continue with ‘Next · Choose mask’.',
     '부위 {count}개':
         '{count} part(s)',
+    # 3.4: span coalescing, BC4 mask optimization & batch upgrade preview table
+    '수동 연결 (원본 유지)':
+        'Manual hook (kept as is)',
+    '수동 수정 감지 (보호)':
+        'Edited by hand (protected)',
+    '유지 ({count}쌍)':
+        'Keep ({count} pair(s))',
+    '마스크 {old_m}→{new_m}쌍 · 슬롯 {old_s}→{new_s}':
+        'Mask {old_m}→{new_m} · Slot {old_s}→{new_s}',
+    '유지 ({w}×{h} {fmt}, {mb})':
+        'Keep ({w}×{h} {fmt}, {mb})',
+    '{ow}×{oh} {ofmt} ({omb}) → {nw}×{nh} BC4 ({nmb})':
+        '{ow}×{oh} {ofmt} ({omb}) → {nw}×{nh} BC4 ({nmb})',
+    '최적화 예정 (INI+DDS)':
+        'Will optimize (INI+DDS)',
+    '최적화 예정 (INI 병합)':
+        'Will optimize (INI merge)',
+    '최적화 예정 (DDS만)':
+        'Will optimize (DDS only)',
+    '이미 최적 상태':
+        'Already optimized',
+    '수동 연결 (FX 가속 적용)':
+        'Manual hook (FX-accelerated)',
+    '수동 수정됨 (건너뜀)':
+        'Edited by hand (skipped)',
+    '연결된 OilSkin 모드를 찾지 못했습니다.':
+        'No OilSkin-connected mods found.',
+    '캐릭터 / 모드 INI':
+        'Character / Mod INI',
+    'INI 훅 변경 예정':
+        'Planned INI hook change',
+    '마스크 DDS 변경 예정':
+        'Planned mask DDS change',
+    '보존 항목':
+        'Preserved',
+    '상태 판정':
+        'Status',
+    '슬롯':
+        'Slot',
+    '잔결':
+        'Detail',
+    '점검 요약: 전체 {total}개 중 최적화 대상 {opt}개 · 훅 {old_h}→{new_h}쌍 · 마스크 VRAM 절감 {saved}':
+        'Summary: {opt} of {total} to optimize · hooks {old_h}→{new_h} · mask VRAM saved {saved}',
+    '점검 요약: 전체 {total}개 중 선택 {opt}개 · 훅 {old_h}→{new_h}쌍 · 마스크 VRAM 절감 {saved}':
+        'Summary: {opt} of {total} selected · hooks {old_h}→{new_h} · mask VRAM saved {saved}',
+    '폴더를 열면 기존 OilSkin 모드의 변경 예정 표가 여기에 표시됩니다.':
+        'Open a folder to see the planned optimization table for existing OilSkin mods.',
+    '전체 모드 최적화 점검':
+        'Batch Mod Optimization Check',
+    '점검 폴더':
+        'Folder to scan',
+    '폴더 바꾸기…':
+        'Change folder…',
+    '다시 점검':
+        'Rescan',
+    '전체 선택':
+        'Select all',
+    '전체 해제':
+        'Clear all',
+    '선택한 모드 업데이트':
+        'Update selected mods',
+    '점검할 모드 폴더 선택':
+        'Choose Mods folder to scan',
+    '선택한 {count}개 모드를 새 양식으로 최적화할까요?\n예상 마스크 VRAM 절감    {saved}\n\n적용 전 기존 INI만 각 모드 폴더 안에 .bak으로 백업합니다.':
+        'Optimize the {count} selected mod(s) to the new format?\nEstimated mask VRAM saved    {saved}\n\nOnly each prior INI is backed up as .bak inside its mod folder.',
+    '{count}개 모드를 새 양식으로 업데이트했습니다 · 마스크 VRAM {saved} 절감\n게임에서 F10을 누르세요.':
+        'Updated {count} mod(s) to the new format · saved {saved} of mask VRAM\nPress F10 in game.',
+    '폴더 전체 점검…':
+        'Scan Mods folder…',
+    '기존 연결 최적화':
+        'Optimize existing hook',
+    '{name}은(는) 이미 새 양식으로 최적화돼 있습니다.':
+        '{name} is already optimized in the new format.',
+    '{name}을(를) 새 양식으로 최적화할까요?\nINI 훅    {hooks}\n마스크 DDS    {dds}\n\n적용 전 기존 INI만 모드 폴더 안에 .bak으로 백업합니다.':
+        'Optimize {name} to the new format?\nINI hooks    {hooks}\nMask DDS    {dds}\n\nOnly the prior INI is backed up as .bak inside the mod folder.',
+    '{name} 최적화 완료 · INI 백업 {backup} · 마스크 {saved} 절감 · 게임에서 F10을 누르세요.':
+        '{name} optimized · INI backup {backup} · mask saved {saved} · Press F10 in game.',
 }
 
 
@@ -1055,4 +1132,81 @@ CHINESE = {
         '{name} 已应用 · 请在游戏中按 F10 确认。\n尚无光泽的皮肤贴图已勾选：{texture}。请点击“下一步 · 选择遮罩”继续。',
     '부위 {count}개':
         '{count} 个部位',
+    # 3.4: span coalescing, BC4 mask optimization & batch upgrade preview table
+    '수동 연결 (원본 유지)':
+        '手动连接（保持原样）',
+    '수동 수정 감지 (보호)':
+        '检测到手动修改（已保护）',
+    '유지 ({count}쌍)':
+        '保持（{count} 组）',
+    '마스크 {old_m}→{new_m}쌍 · 슬롯 {old_s}→{new_s}':
+        '遮罩 {old_m}→{new_m} 组 · 槽位 {old_s}→{new_s}',
+    '유지 ({w}×{h} {fmt}, {mb})':
+        '保持（{w}×{h} {fmt}, {mb}）',
+    '{ow}×{oh} {ofmt} ({omb}) → {nw}×{nh} BC4 ({nmb})':
+        '{ow}×{oh} {ofmt} ({omb}) → {nw}×{nh} BC4 ({nmb})',
+    '최적화 예정 (INI+DDS)':
+        '将优化（INI+DDS）',
+    '최적화 예정 (INI 병합)':
+        '将优化（合并 INI）',
+    '최적화 예정 (DDS만)':
+        '将优化（仅 DDS）',
+    '이미 최적 상태':
+        '已是最佳状态',
+    '수동 연결 (FX 가속 적용)':
+        '手动连接（自动享 FX 加速）',
+    '수동 수정됨 (건너뜀)':
+        '已手动修改（跳过）',
+    '연결된 OilSkin 모드를 찾지 못했습니다.':
+        '未找到已连接 OilSkin 的模组。',
+    '캐릭터 / 모드 INI':
+        '角色 / 模组 INI',
+    'INI 훅 변경 예정':
+        '预计 INI 钩子变更',
+    '마스크 DDS 변경 예정':
+        '预计遮罩 DDS 变更',
+    '보존 항목':
+        '保留项',
+    '상태 판정':
+        '状态判定',
+    '슬롯':
+        '槽位',
+    '잔결':
+        '细纹',
+    '점검 요약: 전체 {total}개 중 최적화 대상 {opt}개 · 훅 {old_h}→{new_h}쌍 · 마스크 VRAM 절감 {saved}':
+        '检查摘要：共 {total} 个，可优化 {opt} 个 · 钩子 {old_h}→{new_h} 组 · 节省遮罩显存 {saved}',
+    '점검 요약: 전체 {total}개 중 선택 {opt}개 · 훅 {old_h}→{new_h}쌍 · 마스크 VRAM 절감 {saved}':
+        '检查摘要：共 {total} 个，已选 {opt} 个 · 钩子 {old_h}→{new_h} 组 · 节省遮罩显存 {saved}',
+    '폴더를 열면 기존 OilSkin 모드의 변경 예정 표가 여기에 표시됩니다.':
+        '打开文件夹后，此处会显示现有 OilSkin 模组的预计变更表。',
+    '전체 모드 최적화 점검':
+        '全部模组优化检查',
+    '점검 폴더':
+        '检查文件夹',
+    '폴더 바꾸기…':
+        '更换文件夹…',
+    '다시 점검':
+        '重新检查',
+    '전체 선택':
+        '全选',
+    '전체 해제':
+        '全部取消',
+    '선택한 모드 업데이트':
+        '更新所选模组',
+    '점검할 모드 폴더 선택':
+        '选择要检查的模组文件夹',
+    '선택한 {count}개 모드를 새 양식으로 최적화할까요?\n예상 마스크 VRAM 절감    {saved}\n\n적용 전 기존 INI만 각 모드 폴더 안에 .bak으로 백업합니다.':
+        '要将所选的 {count} 个模组优化为新格式吗？\n预计节省遮罩显存    {saved}\n\n应用前仅在各模组文件夹内将原 INI 备份为 .bak。',
+    '{count}개 모드를 새 양식으로 업데이트했습니다 · 마스크 VRAM {saved} 절감\n게임에서 F10을 누르세요.':
+        '已将 {count} 个模组更新为新格式 · 节省遮罩显存 {saved}\n请在游戏中按 F10。',
+    '폴더 전체 점검…':
+        '检查整个文件夹…',
+    '기존 연결 최적화':
+        '优化现有连接',
+    '{name}은(는) 이미 새 양식으로 최적화돼 있습니다.':
+        '{name} 已经优化为新格式。',
+    '{name}을(를) 새 양식으로 최적화할까요?\nINI 훅    {hooks}\n마스크 DDS    {dds}\n\n적용 전 기존 INI만 모드 폴더 안에 .bak으로 백업합니다.':
+        '要将 {name} 优化为新格式吗？\nINI 钩子    {hooks}\n遮罩 DDS    {dds}\n\n应用前仅在模组文件夹内将原 INI 备份为 .bak。',
+    '{name} 최적화 완료 · INI 백업 {backup} · 마스크 {saved} 절감 · 게임에서 F10을 누르세요.':
+        '{name} 优化完成 · INI 备份 {backup} · 遮罩节省 {saved} · 请在游戏中按 F10。',
 }

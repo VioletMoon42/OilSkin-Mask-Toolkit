@@ -11,7 +11,7 @@ from PIL import Image
 
 import oilskin_i18n
 from oilskin_bc7 import dds_header, encode_blocks, require_game_size
-from oilskin_ini_patch import DRAW, ExistingHookError, _branch_lines, _decode, _eol, _flow, _indent, _lines, _newline, _sections, mod_files
+from oilskin_ini_patch import DRAW, ExistingHookError, _branch_lines, _decode, _eol, _flow, _indent, _lines, _newline, _resolve_existing, _sections, mod_files
 
 
 @dataclass
@@ -465,8 +465,8 @@ def _apply_lines(original, detail, slots, *, restore):
 def build_normal_plan(ini, draw_ids, mask, key=DEFAULT_NORMAL_KEY, *, ini_bytes=None, mod_root=None,
                       intensity=20, source_draws=()):
     """Return proposed original/detail DDS and INI changes. IDs follow the per-INI draw list."""
-    ini = Path(ini).resolve(strict=True)
-    root = Path(mod_root or ini.parent).resolve(strict=True)
+    ini = _resolve_existing(ini)
+    root = _resolve_existing(mod_root or ini.parent)
     if not ini.is_relative_to(root):
         raise _error("모드 폴더 안의 INI를 고르세요.", "Choose an INI inside the selected mod folder.")
     _validate_intensity(intensity)

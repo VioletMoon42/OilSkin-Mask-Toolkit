@@ -1,4 +1,4 @@
-﻿# OilSkin 皮肤光泽工具 3.3 详细指南
+﻿# OilSkin 皮肤光泽工具 3.4 详细指南
 
 [返回快速上手](../README_ZH-CN.md)
 
@@ -111,7 +111,10 @@ python Apply_OilSkin_Mod.py "D:\Mods\MyMod" --ini MyMod.ini --undo
 
 ```bat
 python Apply_OilSkin_Mod.py "D:\Mods\MyMod" --ini MyMod.ini --add-slot --panel-name "角色名"
+python Apply_OilSkin_Mod.py "D:\Mods" --optimize
 ```
+
+优化旧版连接（3.4）：**--optimize** 会打印单个模组或整个 `Mods` 文件夹的 INI 钩子合并与 `BC4_UNORM` 遮罩显存节省预览表；加上 **--apply** 执行更新（可用 **--max-mask-size 4096** 或 **0** 调整最大尺寸，默认 2048）。
 
 只需生成 DDS 时，根据材料选一条命令运行。
 
@@ -146,7 +149,7 @@ python Make_OilSkin_Mask.py draws "D:\Mods\MyMod\MyMod.ini" --include 3 6 --excl
 
 支持线性 RGBA8、BGRA8、BC3（DXT5）和 BC7 法线贴图。细纹法线以线性 BC7（BC7_UNORM）另存为 DDS，并保留原有 mip 层级。强度为 0 时会直接沿用线性 BC7 原文件，其他输入格式则会转换为 BC7。由于 BC7 是有损压缩，解码后的部分通道值可能略有变化。
 
-用于游戏的 BC7 遮罩和法线要求顶层宽和高均为 4 的倍数。尺寸不符时，工具保留原文件并停止导出；较小的 mip 层可以为奇数尺寸，最小可至 1×1。
+用于游戏的 BC4/BC7 遮罩和法线要求顶层宽和高均为 4 的倍数。尺寸不符时，工具保留原文件并停止导出；较小的 mip 层可以为奇数尺寸，最小可至 1×1。
 
 **备份与还原。** 两种细纹法线模式都会将应用前的 INI 以 `.pre-oilskin-normal.bak` 为后缀保存在同一目录。撤销最近一次应用后，此备份仍然保留。如果旧版本仅在安装记录中保存了原 INI，可点 **INI·备份文件夹** 将它提取为 `.bak` 文件。
 

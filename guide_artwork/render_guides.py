@@ -174,7 +174,7 @@ class Page:
     def finish(self,name):
         self.rule()
         self.y+=25
-        self.text("OilSkin Mask Toolkit 3.3",M,self.y,22,"mono",SUB)
+        self.text("OilSkin Mask Toolkit 3.4",M,self.y,22,"mono",SUB)
         self.text({"KO":"한국어","EN":"English","ZH-CN":"简体中文"}[self.lang],W-M,self.y,22,color=SUB,anchor="rt")
         self.y+=58
         assert self.y < self.canvas.height

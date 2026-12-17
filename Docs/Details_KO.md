@@ -1,4 +1,4 @@
-﻿# OilSkin 마스크 툴킷 3.3 · 자세한 사용법
+﻿# OilSkin 마스크 툴킷 3.4 · 자세한 사용법
 
 [빠른 시작으로 돌아가기](../README_KO.md)
 
@@ -107,7 +107,10 @@ python Apply_OilSkin_Mod.py "D:\Mods\MyMod" --ini MyMod.ini --undo
 
 ```bat
 python Apply_OilSkin_Mod.py "D:\Mods\MyMod" --ini MyMod.ini --add-slot --panel-name "시그리드"
+python Apply_OilSkin_Mod.py "D:\Mods" --optimize
 ```
+
+기존 연결 최적화(3.4): **--optimize**는 한 모드나 `Mods` 폴더 전체의 INI 훅 병합·BC4 마스크 변환 예정 표를 보여 주며, **--apply**를 덧붙이면 적용합니다(**--max-mask-size 4096** 또는 **0**으로 최대 해상도 조절, 기본 2048).
 
 [채널 추출, 색상 좌표, 격자, 메시에서 마스크 굽기 등 전체 명령 예제](Guide_KO.md) · [주연 비키니 v1 예제 DDS](../Examples/ZhuYuan_Bikini_v1/OilSkin_Body_Mask.dds) · [예제 미리보기](../Examples/ZhuYuan_Bikini_v1/Mask.png)
 
@@ -123,7 +126,7 @@ python Apply_OilSkin_Mod.py "D:\Mods\MyMod" --ini MyMod.ini --add-slot --panel-n
 
 원본 노말은 선형 RGBA8·BGRA8·BC3(DXT5)·BC7을 지원합니다. 잔결용 DDS는 기존 밉 단계를 유지해 BC7 선형(BC7_UNORM)으로 저장합니다. 강도 0일 때 원래 선형 BC7 파일은 그대로 사용하며, 다른 입력 형식은 BC7으로 변환됩니다. BC7은 손실 압축이므로 변환한 DDS의 일부 채널값은 조금 달라질 수 있습니다.
 
-게임용 BC7 마스크와 노말은 원본 크기의 가로·세로가 각각 4의 배수여야 합니다. 다른 크기는 원본을 보존하고 내보내기를 멈춥니다. 축소된 밉 단계는 홀수 크기나 1×1도 가능합니다.
+게임용 BC4/BC7 마스크와 노말은 원본 크기의 가로·세로가 각각 4의 배수여야 합니다. 다른 크기는 원본을 보존하고 내보내기를 멈춥니다. 축소된 밉 단계는 홀수 크기나 1×1도 가능합니다.
 
 **백업과 복구.** ‘잔결 노말만’과 ‘광택 + 잔결 노말’을 적용하기 전 INI는 같은 폴더의 `.pre-oilskin-normal.bak`에 보관합니다. 가장 최근 작업을 복구해도 이 백업은 남습니다. 이전 설치의 원본이 기록에만 있다면 **INI·백업 폴더**를 눌러 `.bak` 파일로 꺼내세요.
 

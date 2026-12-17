@@ -33,6 +33,7 @@
 | 🎯 **피부 후보 자동 제안** | INI를 열면 Body·Torso·Legs처럼 피부로 보이는 텍스처를 미리 골라 체크해 둡니다. |
 | 🖌️ **마스크 편집기** | 연결된 색 · 같은 색 전체 · 브러시 · 아틀라스 칸으로 칠하고 지웁니다. 실행 취소·확대·손 이동 지원. |
 | 🧩 **텍스처 여러 개를 한 번에** | 상체·하체처럼 나뉜 피부도 텍스처마다 마스크를 만들어 한 번에 적용합니다. |
+| ⚡ **가벼운 BC4 마스크 & 일괄 최적화** | 연속 부위 호출을 묶고 마스크를 선형 `BC4_UNORM`으로 줄여 VRAM을 최대 85~97% 아끼며, 기존 연결 모드도 미리보기 표로 한 번에 업데이트합니다. |
 | 🔍 **적용 전 INI 변경 미리보기** | 무엇이 바뀌는지 diff로 보여 주고, 원본은 자동 백업. **이 INI 복구…** 한 번에 되돌립니다. |
 | ✨ **피부 잔결 노말** | 마스크 안쪽 피부에만 미세한 결을 넣고, 게임에서 원본과 키로 번갈아 볼 수 있습니다. |
 | 👤 **캐릭터마다 다른 광택** | OilSkin 패널에서 캐릭터 모드별로 광택 스타일·세기를 따로 기억합니다. |
@@ -41,7 +42,7 @@
 ## 설치 방법
 
 1. **Python 준비** — Windows용 Python 3.12 이상을 [python.org/downloads](https://www.python.org/downloads/)에서 설치합니다. 설치 화면에서 **Add python.exe to PATH**를 켜고 **tcl/tk**는 끄지 마세요. 자세한 안내: [RQMT.md](RQMT.md)
-2. **툴킷 받기** — [Releases](../../releases/latest)에서 `OilSkin_Mask_Toolkit_3.3.x.zip`을 받아 원하는 곳에 압축을 풉니다. (초록색 **Code → Download ZIP**으로 받아도 툴킷은 똑같이 실행됩니다.)
+2. **툴킷 받기** — [Releases](../../releases/latest)에서 `OilSkin_Mask_Toolkit_3.4.x.zip`을 받아 원하는 곳에 압축을 풉니다. (초록색 **Code → Download ZIP**으로 받아도 툴킷은 똑같이 실행됩니다.)
 3. **실행** — 압축을 푼 폴더의 `Apply_OilSkin_Mod.py`를 더블클릭합니다. 툴킷은 이 파일로 엽니다(`Make_OilSkin_Mask.py`는 마스크 편집기만 따로 여는 보조용이라 처음에는 열 필요가 없습니다). 처음 열 때 Pillow·numpy가 없으면 설치할지 묻습니다. 직접 설치하려면 그 폴더에서:
    ```
    python -m pip install -r requirements.txt

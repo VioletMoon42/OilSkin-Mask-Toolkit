@@ -12,13 +12,15 @@ from PIL import Image, ImageTk
 from oilskin_mod_files import dds_resources
 from oilskin_draw_mask import ini_paths
 from oilskin_flow import analyze, texture_groups
-from oilskin_ini_patch import ExistingHookError, hooked_lines, hooked_mask_paths
+from oilskin_ini_patch import ExistingHookError, _resolve_existing, hooked_lines, hooked_mask_paths
 from oilskin_install_files import (UndoBlocked, add_slot_to_ini, can_undo, ini_backup_path, installed_mask,
                                    rollback_preview, undo_install)
 from oilskin_mask_editor import select_mask
 from oilskin_mask_dds import read_coverage, selection_payload
 from oilskin_mod_install import list_draws, make_plan, prepare_mask
 from oilskin_normal import DEFAULT_NORMAL_KEY, NormalPartsError
+from oilskin_optimize import (apply_optimization, describe_dds_change, describe_hook_change,
+                              describe_status, inspect_ini_for_optimization, scan_mods_for_optimization)
 from oilskin_slot import character_id, default_name, has_gloss, name_picture, slot_info
 from oilskin_errors import install_warning
 from oilskin_i18n import Message, __version__, tr
@@ -59,6 +61,176 @@ def mask_strip(masks, height=None):
         strip.paste(mask, (x, 0))
         x += mask.width + gap
     return strip
+
+
+class BatchOptimizeWindow(tk.Toplevel):
+    """Scan a Mods folder, show the before/after preview table, and upgrade checked OilSkin mods."""
+    def __init__(self, parent, initial_folder, on_done=None):
+        super().__init__(parent)
+        self.ui = WindowLanguage(self)
+        self.transient(parent)
+        configure_window(self, 960, 620, minimum=(680, 400))
+        self.on_done = on_done
+        self.items = []
+        self.selected = set()
+        self.scan_folder = tk.StringVar(self, str(initial_folder) if initial_folder else "")
+        self.summary_var = self.ui.var("폴더를 열면 기존 OilSkin 모드의 변경 예정 표가 여기에 표시됩니다.")
+
+        header = ttk.Frame(self, style="Header.TFrame", padding=(16, 8))
+        header.pack(fill="x")
+        self.ui.button(header).pack(side="right")
+        ttk.Label(header, textvariable=self.ui.var("전체 모드 최적화 점검"), style="Header.TLabel").pack(side="left")
+
+        top = ttk.Frame(self, style="Surface.TFrame", padding=(12, 8))
+        top.pack(fill="x", padx=14, pady=(10, 6))
+        top.columnconfigure(1, weight=1)
+        ttk.Label(top, textvariable=self.ui.var("점검 폴더"), style="SurfaceTitle.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 10))
+        ttk.Entry(top, textvariable=self.scan_folder, state="readonly").grid(row=0, column=1, sticky="ew")
+        ttk.Button(top, textvariable=self.ui.var("폴더 바꾸기…"), command=self.pick_folder).grid(row=0, column=2, padx=(8, 0))
+        ttk.Button(top, textvariable=self.ui.var("다시 점검"), command=self.refresh_scan).grid(row=0, column=3, padx=(6, 0))
+
+        table_frame = ttk.Frame(self)
+        table_frame.pack(fill="both", expand=True, padx=14, pady=(2, 6))
+        table_frame.columnconfigure(0, weight=1)
+        table_frame.rowconfigure(0, weight=1)
+        cols = ("check", "mod", "hooks", "dds", "kept", "status")
+        self.tree = ttk.Treeview(table_frame, columns=cols, show="headings", selectmode="none")
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        self.col_headings = (
+            ("check", "선택", 52),
+            ("mod", "캐릭터 / 모드 INI", 260),
+            ("hooks", "INI 훅 변경 예정", 175),
+            ("dds", "마스크 DDS 변경 예정", 230),
+            ("kept", "보존 항목", 84),
+            ("status", "상태 판정", 150),
+        )
+        for key, label, width in self.col_headings:
+            self.tree.heading(key, text=tr(label))
+            self.tree.column(key, width=width, minwidth=44, stretch=key in ("mod", "dds"),
+                             anchor="w" if key in ("mod", "hooks", "dds", "status") else "center")
+        self.tree.tag_configure("ready", background="#e3f1e9", foreground="#174936")
+        self.tree.tag_configure("muted", foreground="#6c7a77")
+        sy = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
+        sx = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
+        sy.grid(row=0, column=1, sticky="ns")
+        sx.grid(row=1, column=0, sticky="ew")
+        self.tree.configure(yscrollcommand=sy.set, xscrollcommand=sx.set)
+        self.tree.bind("<Button-1>", self.on_click)
+
+        info_label = ttk.Label(self, textvariable=self.summary_var, style="Hint.TLabel", anchor="w")
+        info_label.pack(fill="x", padx=16, pady=(0, 4))
+
+        bottom = ttk.Frame(self, padding=(14, 4, 14, 12))
+        bottom.pack(fill="x")
+        ttk.Button(bottom, textvariable=self.ui.var("전체 선택"), command=self.select_all).pack(side="left")
+        ttk.Button(bottom, textvariable=self.ui.var("전체 해제"), command=self.clear_all).pack(side="left", padx=6)
+        ttk.Button(bottom, textvariable=self.ui.var("닫기"), command=self.destroy).pack(side="right")
+        self.run_button = ttk.Button(bottom, textvariable=self.ui.var("선택한 모드 업데이트"),
+                                     style="Primary.TButton", command=self.apply_selected)
+        self.run_button.pack(side="right", padx=(0, 8))
+        self.bind("<Escape>", lambda _: self.destroy())
+        self.ui.ready(self.refresh_labels)
+        if initial_folder:
+            self.refresh_scan()
+        self.grab_set()
+
+    def refresh_labels(self):
+        self.title(tr("전체 모드 최적화 점검") + f" · v{__version__}")
+        for key, label, _ in self.col_headings:
+            self.tree.heading(key, text=tr(label))
+        self.populate_rows()
+
+    def pick_folder(self):
+        start = self.scan_folder.get() or None
+        chosen = filedialog.askdirectory(parent=self, initialdir=start, title=tr("점검할 모드 폴더 선택"))
+        if chosen:
+            self.scan_folder.set(str(Path(chosen).resolve()))
+            self.refresh_scan()
+
+    def refresh_scan(self):
+        raw = self.scan_folder.get().strip()
+        if not raw:
+            return
+        folder = Path(raw)
+        if not folder.is_dir():
+            return
+        self.items = scan_mods_for_optimization(folder)
+        self.selected = {idx for idx, it in enumerate(self.items) if it.can_optimize}
+        self.populate_rows()
+
+    def populate_rows(self):
+        self.tree.delete(*self.tree.get_children())
+        for idx, it in enumerate(self.items):
+            kept = []
+            if it.has_slot:
+                kept.append(tr("슬롯"))
+            if it.has_normal:
+                kept.append(tr("잔결"))
+            mark = "☑" if idx in self.selected else ("☐" if it.can_optimize else "—")
+            tag = "ready" if idx in self.selected else ("" if it.can_optimize else "muted")
+            self.tree.insert("", "end", iid=str(idx), tags=(tag,) if tag else (), values=(
+                mark, it.display_name, describe_hook_change(it), describe_dds_change(it),
+                "+".join(kept) if kept else "—", describe_status(it),
+            ))
+        chosen = [self.items[i] for i in sorted(self.selected) if i < len(self.items)]
+        saved_mb = sum(it.saved_dds_bytes for it in chosen) / 1048576
+        old_h = sum(it.old_mask_hooks for it in chosen)
+        new_h = sum(it.new_mask_hooks for it in chosen)
+        if not self.items:
+            self.summary_var.set("연결된 OilSkin 모드를 찾지 못했습니다.")
+        else:
+            self.summary_var.set("점검 요약: 전체 {total}개 중 선택 {opt}개 · 훅 {old_h}→{new_h}쌍 · 마스크 VRAM 절감 {saved}",
+                                 total=len(self.items), opt=len(chosen), old_h=old_h, new_h=new_h,
+                                 saved=f"{saved_mb:.1f} MB")
+        self.run_button.state(["!disabled"] if chosen else ["disabled"])
+
+    def on_click(self, event):
+        row_id = self.tree.identify_row(event.y)
+        if not row_id:
+            return
+        idx = int(row_id)
+        if not self.items[idx].can_optimize:
+            return
+        if idx in self.selected:
+            self.selected.remove(idx)
+        else:
+            self.selected.add(idx)
+        self.populate_rows()
+
+    def select_all(self):
+        self.selected = {idx for idx, it in enumerate(self.items) if it.can_optimize}
+        self.populate_rows()
+
+    def clear_all(self):
+        self.selected.clear()
+        self.populate_rows()
+
+    def apply_selected(self):
+        chosen = [self.items[i] for i in sorted(self.selected) if i < len(self.items) and self.items[i].can_optimize]
+        if not chosen:
+            return
+        saved_mb = sum(it.saved_dds_bytes for it in chosen) / 1048576
+        prompt = tr("선택한 {count}개 모드를 새 양식으로 최적화할까요?\n예상 마스크 VRAM 절감    {saved}\n\n적용 전 기존 INI만 각 모드 폴더 안에 .bak으로 백업합니다.",
+                    count=len(chosen), saved=f"{saved_mb:.1f} MB")
+        if not messagebox.askyesno(tr("전체 모드 최적화 점검"), prompt, parent=self):
+            return
+        updated = 0
+        actual_saved = 0
+        try:
+            for it in chosen:
+                res = apply_optimization(it, backup_ini_in_mod=True)
+                if res.changed:
+                    updated += 1
+                    actual_saved += res.saved_bytes
+        except (OSError, ValueError, RuntimeError) as exc:
+            messagebox.showerror(tr("전체 모드 최적화 점검"), str(exc), parent=self)
+        self.refresh_scan()
+        if self.on_done:
+            self.on_done()
+        messagebox.showinfo(tr("전체 모드 최적화 점검"),
+                            tr("{count}개 모드를 새 양식으로 업데이트했습니다 · 마스크 VRAM {saved} 절감\n게임에서 F10을 누르세요.",
+                               count=updated, saved=f"{actual_saved / 1048576:.1f} MB"),
+                            parent=self)
 
 
 class MaskViewer(tk.Toplevel):
@@ -204,6 +376,9 @@ class InstallWindow:
         header = ttk.Frame(window, style="Header.TFrame", padding=(18, 9))
         header.pack(fill="x")
         self.ui.button(header).pack(side="right", padx=(9, 0))
+        self.batch_opt_button = ttk.Button(header, textvariable=self.ui.var("폴더 전체 점검…"),
+                                           command=self.open_batch_optimizer)
+        self.batch_opt_button.pack(side="right")
         ttk.Label(header, textvariable=self.ui.var("OilSkin 마스크 툴킷"), style="Header.TLabel").pack(side="left")
         ttk.Label(header, textvariable=self.ui.var("캐릭터 연결"), style="HeaderHint.TLabel").pack(side="left", padx=(16, 0))
         self.tabs = ttk.Notebook(window)
@@ -348,6 +523,8 @@ class InstallWindow:
         self.undo_button.pack(side="left", padx=10)
         self.backup_button = ttk.Button(footer, textvariable=self.ui.var("INI·백업 폴더"), command=self.open_backup_folder)
         self.backup_button.pack(side="left")
+        self.optimize_button = ttk.Button(footer, textvariable=self.ui.var("기존 연결 최적화"), command=self.optimize_current)
+        self.optimize_button.pack(side="left", padx=(8, 0))
         self.next_button = ttk.Button(footer, textvariable=self.ui.var("다음 · 마스크 선택"), style="Primary.TButton",
                                       command=lambda: self.tabs.select(self.recipe))
         self.next_button.pack(side="right")
@@ -618,7 +795,7 @@ class InstallWindow:
             self.set_root(root, target)
 
     def set_root(self, folder, ini=None):
-        self.root = Path(folder).resolve(strict=True) if folder else None
+        self.root = _resolve_existing(folder) if folder else None
         self.open_folder_button.configure(style="TButton" if self.root else "Primary.TButton")
         self.folder_name.set(str(self.root) if self.root else "")
         self.source.set("")
@@ -653,6 +830,8 @@ class InstallWindow:
         self.review_undo.state(["disabled"])
         self.backup_button.state(["!disabled"] if self.ini_name.get() else ["disabled"])
         self.slot_button.state(["disabled"])
+        self.optimize_button.state(["disabled"])
+        self.opt_item = None
         if self.ini_name.get():
             ini = self.ini()
             self.panel_name.set(default_name(self.root, ini))
@@ -679,6 +858,9 @@ class InstallWindow:
                 self.hook_masks = {d.id: masks[d.line] for d in rows if d.line in masks}
                 if has_gloss(snapshot) and not slot_info(snapshot):
                     self.slot_button.state(["!disabled"])
+                self.opt_item = inspect_ini_for_optimization(ini, scan_root=self.root)
+                if self.opt_item is not None and self.opt_item.can_optimize:
+                    self.optimize_button.state(["!disabled"])
                 mask = installed_mask(ini) if self.hooked else None
                 if mask is not None:
                     # More parts of a connected texture join with that texture's own mask; a texture
@@ -1170,7 +1352,7 @@ class InstallWindow:
                     return
             else:
                 if self.mode.get() == "file":
-                    path = (self.root / self.source.get().strip()).resolve(strict=True)
+                    path = _resolve_existing(self.root / self.source.get().strip())
                     stat = path.stat()
                     mask = prepare_mask(self.root, source=path)
                     self.source_stamp = (path, stat.st_size, stat.st_mtime_ns)
@@ -1373,6 +1555,40 @@ class InstallWindow:
                 self.message.set("INI·백업 폴더    {path}", path=ini.parent)
         except (OSError, ValueError, RuntimeError) as exc:
             self.error("백업 폴더 열기", exc)
+
+    def optimize_current(self):
+        """Upgrade the currently opened OilSkin INI + mask DDS to the v3.4 coalesced/BC4 layout."""
+        if not self.ini_name.get():
+            return
+        ini = self.ini()
+        try:
+            item = inspect_ini_for_optimization(ini, scan_root=self.root)
+            if item is None or not item.can_optimize:
+                self.load_draws()
+                self.message.set("{name}은(는) 이미 새 양식으로 최적화돼 있습니다.", name=ini.name)
+                return
+            prompt = tr("{name}을(를) 새 양식으로 최적화할까요?\nINI 훅    {hooks}\n마스크 DDS    {dds}\n\n적용 전 기존 INI만 모드 폴더 안에 .bak으로 백업합니다.",
+                        name=ini.name, hooks=describe_hook_change(item), dds=describe_dds_change(item))
+            if not messagebox.askyesno(tr("기존 연결 최적화"), prompt, parent=self.window):
+                return
+            res = apply_optimization(item, backup_ini_in_mod=True)
+            self.load_draws()
+            if res.changed:
+                bk = res.backup_ini.name if res.backup_ini else "—"
+                self.message.set("{name} 최적화 완료 · INI 백업 {backup} · 마스크 {saved} 절감 · 게임에서 F10을 누르세요.",
+                                 name=ini.name, backup=bk, saved=f"{res.saved_bytes / 1048576:.1f} MB")
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.error("기존 연결 최적화", exc)
+
+    def open_batch_optimizer(self):
+        """Open the folder-wide preview table; defaults to the enclosing Mods root when found."""
+        folder = self.root
+        if folder is not None:
+            for anc in (folder, *folder.parents):
+                if anc.name.casefold() == "mods":
+                    folder = anc
+                    break
+        BatchOptimizeWindow(self.window, folder, on_done=self.load_draws if self.ini_name.get() else None)
 
     def add_slot(self):
         """Give an INI with OilSkin lines but no character slot its slot in the OilSkin panel."""

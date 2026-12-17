@@ -13,7 +13,7 @@ import shutil
 import tempfile
 
 import oilskin_i18n
-from oilskin_ini_patch import MARK as MASK_MARK, _code, _decode, _lines, HEADER, mod_files
+from oilskin_ini_patch import MARK as MASK_MARK, _code, _decode, _lines, _resolve_existing, HEADER, mod_files
 from oilskin_unpatch import strip_hooks
 
 
@@ -81,7 +81,7 @@ def _regular(path):
 
 def _ini_path(ini):
     ini = Path(ini)
-    ini = ini.parent.resolve(strict=True) / ini.name
+    ini = _resolve_existing(ini.parent) / ini.name
     if ini.suffix.lower() != ".ini" or not _regular(ini):
         raise ValueError(f"Expected an existing INI: {ini}")
     return ini
@@ -305,35 +305,38 @@ def _extras(ini, state):
 
 def _undo(ini, state, keep_edits=False):
     backup = _mask_backup(ini, state)
+    current = ini.read_bytes()
+    dds = _dds_path(ini, state["mask"])
+
+    def keep_edited(ref_original=b""):
+        outputs = [(dds, state["mask_hash"]), *_extras(ini, state)]
+        return _undo_kept(ini, state, current, ref_original, outputs, normal=False)
+
     if not _regular(backup) or _digest_file(backup) != state["before"]:
-        raise ValueError(f"Backup missing or changed; inspect before undo: {backup}")
+        if keep_edits:
+            return keep_edited()
+        raise UndoBlocked(f"Backup missing or changed; inspect before undo: {backup}")
     original = backup.read_bytes()
     if _digest(original) != state["before"]:
         raise ValueError(f"Backup changed while reading: {backup}")
-    current = ini.read_bytes()
     active = _digest(current) == state["after"]
-    dds = _dds_path(ini, state["mask"])
-
-    def keep_edited():
-        outputs = [(dds, state["mask_hash"]), *_extras(ini, state)]
-        return _undo_kept(ini, state, current, original, outputs, normal=False)
 
     if not active and current != original:
         if keep_edits:
-            return keep_edited()
+            return keep_edited(original)
         raise UndoBlocked(f"INI has later edits; preserving it: {ini}")
     try:
         exists = _verify_mask(dds, state["mask_hash"])
         refs = _refs(dds, state["mask_hash"])
     except ValueError as error:
         if keep_edits:
-            return keep_edited()
+            return keep_edited(original)
         raise UndoBlocked(str(error)) from error
     key = _user(ini, dds)
     claimed = refs is not None and key in refs["users"]
     if active and (not claimed or not exists):
         if keep_edits:
-            return keep_edited()
+            return keep_edited(original)
         raise UndoBlocked(f"Managed DDS or ownership record missing; inspect before undo: {dds}")
     if active:
         _write(ini, original, replace=True, expected=current)

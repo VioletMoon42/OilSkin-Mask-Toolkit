@@ -88,7 +88,8 @@ _HINTS = (
     (("The supplied DDS must have nonzero", "Select a non-empty skin area", "피부를 선택한 마스크가 필요", "The skin mask has no coverage"),
      "마스크에 선택된 피부가 없습니다. 편집기에서 피부를 추가하거나 흰색 피부 영역이 있는 DDS를 고르세요."),
     (("Choose a DDS texture", "Choose a single 2D mask", "Incomplete DDS header", "Invalid BC7 mask",
-      "BC7 mask data does not match", "Incomplete BGRA mask"),
+      "BC7 mask data does not match", "Invalid BC4 mask", "BC4 mask data does not match",
+      "Incomplete BC4 mask", "Incomplete BGRA mask"),
      "마스크 DDS를 읽을 수 없습니다. ‘기존 DDS 사용’에서 2D 피부 마스크를 다시 고르거나 ‘직접 편집’으로 만드세요."),
 )
 

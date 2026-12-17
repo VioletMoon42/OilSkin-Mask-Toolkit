@@ -1,4 +1,4 @@
-"""BC7 DDS writer for OilSkin, using only the toolkit's existing NumPy and Pillow.
+﻿"""BC7 DDS writer for OilSkin, using only the toolkit's existing NumPy and Pillow.
 
 Input channel bytes are already in their intended encoding. The sRGB flag labels
 the DDS; it deliberately does not transform coverage, normals, or alpha.
@@ -270,6 +270,134 @@ def dds_header(width, height, mip_count=1, *, srgb=False, alpha_mode=0):
     return struct.pack("<4s36I",b"DDS ",124,flags,height,width,length,0,mip_count,*([0]*11),
                        32,4,int.from_bytes(b"DX10","little"),0,0,0,0,0,caps,0,0,0,0,
                        99 if srgb else 98,3,0,1,alpha_mode)
+
+
+def dds_header_bc4(width, height, mip_count=1):
+    if min(width, height) < 1 or not 1 <= mip_count <= max(width, height).bit_length():
+        raise ValueError("Invalid BC4 texture dimensions or mip count.")
+    flags = 0x81007 | (0x20000 if mip_count > 1 else 0)
+    caps = 0x1000 | (0x400008 if mip_count > 1 else 0)
+    length = ((width + 3) // 4) * ((height + 3) // 4) * 8
+    return struct.pack("<4s36I", b"DDS ", 124, flags, height, width, length, 0, mip_count, *([0] * 11),
+                       32, 4, int.from_bytes(b"DX10", "little"), 0, 0, 0, 0, 0, caps, 0, 0, 0, 0,
+                       80, 3, 0, 1, 0)
+
+
+_BC4_SHIFTS = (np.arange(16, dtype=np.uint64) * np.uint64(3)) + np.uint64(16)
+_BC4_W8_0 = np.array([7, 0, 6, 5, 4, 3, 2, 1], dtype=np.int32)
+_BC4_W8_1 = np.array([0, 7, 1, 2, 3, 4, 5, 6], dtype=np.int32)
+
+
+def _pack_bc4(r0, r1, indices):
+    words = (r0.astype(np.uint64)
+             | (r1.astype(np.uint64) << np.uint64(8))
+             | np.bitwise_or.reduce(indices.astype(np.uint64) << _BC4_SHIFTS, axis=1))
+    return words.astype("<u8").view(np.uint8).reshape(-1, 8)
+
+
+def _bc4_batch(blocks):
+    """Encode N x 16 uint8 single-channel blocks into N x 8 BC4_UNORM bytes."""
+    lo = blocks.min(axis=1)
+    hi = blocks.max(axis=1)
+    out = np.empty((len(blocks), 8), dtype=np.uint8)
+    solid = lo == hi
+    if solid.any():
+        v = lo[solid]
+        out[solid] = _pack_bc4(v, v, np.zeros((len(v), 16), dtype=np.uint8))
+    if solid.all():
+        return out
+
+    var = blocks[~solid].astype(np.int32)
+    v_lo = lo[~solid].astype(np.int32)
+    v_hi = hi[~solid].astype(np.int32)
+
+    # Mode A: r0 > r1 (8 interpolated levels across [v_lo, v_hi])
+    pal8 = (v_hi[:, None] * _BC4_W8_0[None, :] + v_lo[:, None] * _BC4_W8_1[None, :] + 3) // 7
+    diff8 = np.abs(var[:, :, None] - pal8[:, None, :])
+    idx8 = np.argmin(diff8, axis=2).astype(np.uint8)
+    picked8 = np.take_along_axis(pal8, idx8.astype(np.intp), axis=1)
+    err8 = np.sum((var - picked8) ** 2, axis=1)
+    best = _pack_bc4(v_hi, v_lo, idx8)
+
+    # Mode B: r0 <= r1 (6 interpolated levels + exact 0 and exact 255) for blocks touching 0 or 255
+    extreme = (v_lo == 0) | (v_hi == 255)
+    if extreme.any():
+        sub = var[extreme]
+        interior = (sub > 0) & (sub < 255)
+        has_int = interior.any(axis=1)
+        if has_int.any():
+            sub_i = sub[has_int]
+            mask_i = interior[has_int]
+            i_lo = np.where(mask_i, sub_i, 255).min(axis=1)
+            i_hi = np.where(mask_i, sub_i, 0).max(axis=1)
+            pal6 = np.empty((len(sub_i), 8), dtype=np.int32)
+            pal6[:, 0] = i_lo
+            pal6[:, 1] = i_hi
+            pal6[:, 2] = (4 * i_lo + 1 * i_hi + 2) // 5
+            pal6[:, 3] = (3 * i_lo + 2 * i_hi + 2) // 5
+            pal6[:, 4] = (2 * i_lo + 3 * i_hi + 2) // 5
+            pal6[:, 5] = (1 * i_lo + 4 * i_hi + 2) // 5
+            pal6[:, 6] = 0
+            pal6[:, 7] = 255
+            diff6 = np.abs(sub_i[:, :, None] - pal6[:, None, :])
+            idx6 = np.argmin(diff6, axis=2).astype(np.uint8)
+            picked6 = np.take_along_axis(pal6, idx6.astype(np.intp), axis=1)
+            err6 = np.sum((sub_i - picked6) ** 2, axis=1)
+            ext_positions = np.flatnonzero(extreme)[has_int]
+            better = err6 < err8[ext_positions]
+            if better.any():
+                win = ext_positions[better]
+                best[win] = _pack_bc4(i_lo[better], i_hi[better], idx6[better])
+
+    out[~solid] = best
+    return out
+
+
+def encode_bc4_blocks(gray):
+    """Return row-major 4x4 BC4_UNORM blocks from an H x W uint8 array or 'L' Pillow image."""
+    if isinstance(gray, Image.Image):
+        gray = gray.convert("L") if gray.mode != "L" else gray
+    pixels = np.asarray(gray)
+    if pixels.dtype != np.uint8 or pixels.ndim != 2 or min(pixels.shape) < 1:
+        raise ValueError("Expected a nonempty H x W uint8 array or 'L' Pillow image.")
+    height, width = pixels.shape
+    columns = (width + 3) // 4
+    output = bytearray()
+    band_rows = 4 * max(1, 8192 // columns)
+    for y in range(0, height, band_rows):
+        band = pixels[y:y + band_rows]
+        if band.shape[0] % 4 or width % 4:
+            band = np.pad(band, ((0, (-band.shape[0]) % 4), (0, (-width) % 4)), mode="edge")
+        blocks = band.reshape(-1, 4, columns, 4).transpose(0, 2, 1, 3).reshape(-1, 16)
+        output.extend(_bc4_batch(blocks).tobytes())
+    return bytes(output)
+
+
+def decode_bc4_blocks(payload, width, height):
+    """Decode top-mip BC4_UNORM bytes into an H x W uint8 numpy array."""
+    bx, by = (width + 3) // 4, (height + 3) // 4
+    need = bx * by * 8
+    if len(payload) < need:
+        raise ValueError("Incomplete BC4 mask data.")
+    words = np.frombuffer(memoryview(payload)[:need], dtype="<u8")
+    r0 = (words & np.uint64(0xFF)).astype(np.int32)
+    r1 = ((words >> np.uint64(8)) & np.uint64(0xFF)).astype(np.int32)
+    idx = ((words[:, None] >> _BC4_SHIFTS[None, :]) & np.uint64(0x7)).astype(np.intp)
+
+    pal8 = (r0[:, None] * _BC4_W8_0[None, :] + r1[:, None] * _BC4_W8_1[None, :] + 3) // 7
+    pal6 = np.empty((len(words), 8), dtype=np.int32)
+    pal6[:, 0] = r0
+    pal6[:, 1] = r1
+    pal6[:, 2] = (4 * r0 + 1 * r1 + 2) // 5
+    pal6[:, 3] = (3 * r0 + 2 * r1 + 2) // 5
+    pal6[:, 4] = (2 * r0 + 3 * r1 + 2) // 5
+    pal6[:, 5] = (1 * r0 + 4 * r1 + 2) // 5
+    pal6[:, 6] = 0
+    pal6[:, 7] = 255
+    pal = np.where((r0 > r1)[:, None], pal8, pal6)
+    texels = np.take_along_axis(pal, idx, axis=1).astype(np.uint8)
+    grid = texels.reshape(by, bx, 4, 4).transpose(0, 2, 1, 3).reshape(by * 4, bx * 4)
+    return grid[:height, :width].copy()
 
 
 def require_game_size(width, height):

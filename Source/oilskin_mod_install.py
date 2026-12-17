@@ -20,7 +20,7 @@ from create_oilskin_body_mask import (
 from oilskin_draw_mask import bake_draws, scan_draws
 from oilskin_mask_dds import game_mask, read_coverage, selection_payload
 from oilskin_mod_files import dds_resources
-from oilskin_ini_patch import DRAW, MARK, ExistingHookError, _code, _decode, _lines, _sections, block_masks, plan_ini
+from oilskin_ini_patch import DRAW, MARK, ExistingHookError, _code, _decode, _lines, _resolve_existing, _sections, block_masks, plan_ini
 from oilskin_normal import DEFAULT_NORMAL_KEY, NormalPartsError
 from oilskin_install_files import UndoBlocked, add_slot_to_ini, commit_under_normal, normal_base, check_sources, commit_normal, commit_pair, undo_install
 from oilskin_slot import character_id, default_name, name_picture, slot_info
@@ -35,8 +35,8 @@ def _is_reserved_windows_name(name):
 
 
 def active_ini(root, ini):
-    root = Path(root).resolve(strict=True)
-    path = (root / Path(ini)).resolve(strict=True)
+    root = _resolve_existing(root)
+    path = _resolve_existing(root / Path(ini))
     if not path.is_relative_to(root) or not path.is_file() or path.suffix.lower() != ".ini":
         raise ValueError("Choose a character INI inside the selected mod folder.")
     if any(part.casefold().startswith("disabled") for part in path.relative_to(root).parts):
@@ -46,7 +46,7 @@ def active_ini(root, ini):
 
 def list_draws(root, ini):
     """IDs are local to this INI, including when its buffers are declared in another INI."""
-    root = Path(root).resolve(strict=True)
+    root = _resolve_existing(root)
     ini = active_ini(root, ini)
     matches = (draw for draw in scan_draws(root) if draw.ini.resolve() == ini)
     return [replace(draw, id=n) for n, draw in enumerate(matches, 1)]
@@ -62,7 +62,7 @@ def selected_draws(root, ini, ids):
 
 
 def prepare_mask(root, *, source=None, edit=False, parent=None, effect="mask"):
-    root = Path(root).resolve(strict=True)
+    root = _resolve_existing(root)
     if source:
         path = root / Path(source)
         # Retain source bytes for the stale-input guard; output conversion is part of planning.
@@ -235,7 +235,7 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
 
     after: the plan for another texture of the same INI (a separate lower body, say). The result
     is one plan that connects both, each with its own mask, applied and undone together."""
-    root = Path(root).resolve(strict=True)
+    root = _resolve_existing(root)
     ini = active_ini(root, ini)
     if effect not in ("mask", "normal", "both"):
         raise ValueError("Choose a mask, a normal toggle, or both effects.")
@@ -246,7 +246,7 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
             or re.search(r'[<>:"/\\|?*;\x00-\x1f]', mask_name)):
         raise ValueError("Use a plain DDS filename next to the INI, for example OilSkin_Body_Mask.dds.")
     dds = ini.parent / name
-    source = (root / mask_source).resolve(strict=True) if mask_source is not None else None
+    source = _resolve_existing(root / mask_source) if mask_source is not None else None
     source_hash = hashlib.sha256(mask_bytes).hexdigest() if source is not None else None
     original = ini.read_bytes()
     if after is not None and (effect != "mask" or after.effect != "mask" or after.ini != ini
@@ -390,6 +390,10 @@ def main(argv=None):
     parser.add_argument("--no-slot", action="store_true", help="do not add the character slot of the OilSkin panel")
     operation.add_argument("--add-slot", action="store_true",
                            help="add the character slot to an INI this toolkit already connected")
+    parser.add_argument("--optimize", action="store_true",
+                        help="scan one mod or an entire Mods folder to preview/apply v3.4 INI+BC4 DDS optimizations")
+    parser.add_argument("--max-mask-size", type=int, default=2048,
+                        help="with --optimize: maximum mask DDS dimension (default 2048, 0 keeps original size)")
     recipe = parser.add_mutually_exclusive_group()
     recipe.add_argument("--mask", type=Path, help="bind an existing DDS skin mask")
     recipe.add_argument("--edit", action="store_true", help="select skin in the visual atlas editor")
@@ -423,6 +427,10 @@ def main(argv=None):
         parser.error("--keep-edits requires --undo.")
     if args.add_slot and (args.draws or recipe_given or args.effect or args.no_slot):
         parser.error("--add-slot accepts only a mod, an optional --ini and --panel-name.")
+    if args.optimize and (args.gui or args.list or args.undo or args.add_slot or args.draws or recipe_given or args.effect or args.no_slot):
+        parser.error("--optimize accepts only a mod/Mods folder, optional --ini, --max-mask-size and --apply.")
+    if args.max_mask_size < 0 or (args.max_mask_size and args.max_mask_size % 4):
+        parser.error("--max-mask-size must be 0 or a positive multiple of 4.")
     if args.effect and (args.mod is None or not args.draws):
         parser.error("--effect requires a target mod/INI and one or more --draws.")
     try:
@@ -432,13 +440,35 @@ def main(argv=None):
         target = args.mod or choose_root()
         if target is None:
             return
-        target = target.resolve(strict=True)
+        target = _resolve_existing(target)
         if target.is_file() and args.ini:
             parser.error("Choose either an INI directly or a mod folder with --ini.")
         root = target if target.is_dir() else target.parent
         ini = args.ini if target.is_dir() else target
         ini = active_ini(root, ini) if ini is not None else None
-        if args.gui or not (args.list or args.undo or args.add_slot or args.apply or args.draws or recipe_given or args.effect):
+        if args.optimize:
+            from oilskin_optimize import apply_optimization, format_optimization_table, scan_mods_for_optimization
+            scan_target = ini if ini is not None else root
+            items = scan_mods_for_optimization(scan_target, max_dim=args.max_mask_size)
+            print(format_optimization_table(items))
+            optimizable = [it for it in items if it.can_optimize]
+            if not optimizable:
+                return
+            if not args.apply:
+                print("Preview only. Add --apply to install these changes.")
+                return
+            updated = 0
+            saved_total = 0
+            for it in optimizable:
+                res = apply_optimization(it, backup_ini_in_mod=True)
+                if res.changed:
+                    updated += 1
+                    saved_total += res.saved_bytes
+                    bk = f" (INI backup: {res.backup_ini.name})" if res.backup_ini else ""
+                    print(f"Optimized: {it.display_name}{bk}")
+            print(f"Completed: {updated} INI(s) updated, {saved_total / 1048576:.1f} MB mask DDS saved.")
+            return
+        if args.gui or not (args.list or args.undo or args.add_slot or args.optimize or args.apply or args.draws or recipe_given or args.effect):
             from oilskin_install_ui import launch_install_ui
             launch_install_ui(root, ini)
             return

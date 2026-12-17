@@ -3,6 +3,22 @@
 창 제목과 `Apply_OilSkin_Mod.py --version`에서 지금 쓰는 버전을 확인할 수 있습니다.
 The window title and `Apply_OilSkin_Mod.py --version` show the version in use.
 
+## 3.4.0 · 2026-12-17
+
+### 한국어
+
+- **모드별 INI 호출과 마스크 DDS가 훨씬 가벼워졌습니다.** 연속된 피부 부위와 피부만 들어 있는 토글(`if / elif / else / endif`)을 한 번의 `Begin / End` 구간과 캐릭터 슬롯으로 묶어 프레임당 중복 호출을 크게 줄였습니다. 마스크 DDS는 단일 채널 선형 `BC4_UNORM`(기본 최대 2048px, 직사각형·비정형 비율 유지)으로 저장되어 용량과 VRAM 사용량이 기존 대비 최대 85~97% 줄고 반투명 그라데이션 감마 왜곡도 사라졌습니다.
+- **기존에 개조한 모드를 새 양식으로 업데이트할 수 있습니다.** 창 아래의 **기존 연결 최적화** 버튼으로 열려 있는 모드를 바로 업데이트하거나, 창 위쪽의 **폴더 전체 점검…** 버튼(명령줄 `--optimize`)으로 `Mods` 폴더 전체의 변경 예정 미리보기 표를 확인한 뒤 원하는 모드만 골라 일괄 업데이트할 수 있습니다.
+- **호환성과 원본을 지킵니다.** 업데이트 전 기존 모드는 모드 폴더 안에 INI만 `.bak`으로 백업하고, 이미 저장된 캐릭터별 광택 설정·이름표·잔결 노말·복구 기록을 그대로 이어받습니다. 제작자가 손으로 연결했거나 `Begin / End`를 별도 조건문으로 감싼 INI는 원본을 건드리지 않습니다.
+- `.pre-oilskin-mask.bak`이 빠진 배포본 모드에서도 ‘이 INI 복구…’(`--undo --keep-edits`)로 툴킷이 넣은 줄만 지울 수 있고, Windows 정션으로 연결된 `Mods` 폴더도 권한 오류 없이 읽습니다.
+
+### English
+
+- **Lighter per-mod INI hooks and mask DDS files.** Consecutive skin draws and pure-skin toggle branches (`if / elif / else / endif`) now coalesce into a single `Begin / End` span and hoisted character slot. Mask DDS files use single-channel linear `BC4_UNORM` (2048px cap by default, preserving aspect ratios), cutting mask size and VRAM use by up to 85–97% without sRGB gamma drift on soft gradients.
+- **Upgrade earlier installations in place.** Use **Optimize existing hook** at the bottom of the window for the current mod, or **Scan Mods folder…** in the header (`--optimize` on the command line) to inspect a folder-wide preview table of planned hook and DDS changes before applying selected updates.
+- **Compatibility and original files stay intact.** Before updating, only the existing INI is backed up inside the mod folder as `.bak`. Saved per-character panel looks, name pictures, skin-detail normals, and undo records carry over; hand-wired or custom-guarded INIs are left untouched.
+- Mods distributed without `.pre-oilskin-mask.bak` can now remove just the toolkit's lines via Restore (`--undo --keep-edits`), and Windows junction `Mods` folders open without permission errors.
+
 ## 3.3.3 · 2026-12-13
 
 ### 한국어

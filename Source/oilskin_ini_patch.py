@@ -1,4 +1,4 @@
-"""Plan a masked OilSkin hook around user-selected ZZMI draw calls. Does not write files."""
+﻿"""Plan a masked OilSkin hook around user-selected ZZMI draw calls. Does not write files."""
 
 from collections import defaultdict
 from pathlib import Path
@@ -86,14 +86,18 @@ def _hook_begins(codes):
             yield index, hook[1], int(hook[2] or 1)
 
 
-def _reach(index, count):
-    """Line indexes after index that belong to its hook. A detail-normal layer puts its own lines
-    between the hook, the draw and the End call, so the draw need not be the next line."""
-    return range(index + 1, min(index + 80, count))
-
-
-def _next_draw(codes, index):
-    return next((i for i in _reach(index, len(codes)) if DRAW.fullmatch(codes[i])), None)
+def _span_draws(codes, start, token):
+    """0-based draw line indexes inside one Begin..End span of token."""
+    end = re.compile(rf"(?:pre\s+|post\s+)?run\s*=\s*commandlistoilskinmasktk{re.escape(token)}end", re.I)
+    begin_any = re.compile(rf"(?:pre\s+|post\s+)?run\s*=\s*commandlistoilskinmasktk{re.escape(token)}begin\d*", re.I)
+    for index in range(start + 1, len(codes)):
+        code = codes[index]
+        if HEADER.fullmatch(code) or begin_any.fullmatch(code):
+            break
+        if end.fullmatch(code):
+            break
+        if DRAW.fullmatch(code):
+            yield index
 
 
 def hooked_lines(source):
@@ -101,12 +105,8 @@ def hooked_lines(source):
     codes = [_code(line) for line in _lines(_decode(source)[2])]
     found = set()
     for start, token, _ in _hook_begins(codes):
-        end = re.compile(rf"run\s*=\s*commandlistoilskinmasktk{token}end")
-        for index in _reach(start, len(codes)):
-            if DRAW.fullmatch(codes[index]):
-                found.add(index + 1)
-            elif end.fullmatch(codes[index].casefold()):
-                break
+        for draw in _span_draws(codes, start, token):
+            found.add(draw + 1)
     return found
 
 
@@ -166,10 +166,10 @@ def hooked_masks(source):
     masks = _block_masks(lines)
     codes = [_code(line) for line in lines]
     found = {}
-    for start, _, number in _hook_begins(codes):
-        draw = _next_draw(codes, start)
-        if draw is not None and number <= len(masks):
-            found[draw + 1] = masks[number - 1]
+    for start, token, number in _hook_begins(codes):
+        if number <= len(masks):
+            for draw in _span_draws(codes, start, token):
+                found[draw + 1] = masks[number - 1]
     return found
 
 
@@ -293,10 +293,21 @@ def mod_files(root, suffixes=(".ini",)):
                 yield parent / name
 
 
+def _resolve_existing(path):
+    """Resolve symlinks when permitted, falling back cleanly on Windows junction/volume WinError 5."""
+    p = Path(path)
+    try:
+        return p.resolve(strict=True)
+    except PermissionError:
+        if not p.exists():
+            raise
+        return p.resolve()
+
+
 def _siblings(root, ini):
     if root is None:
         return
-    root = Path(root).resolve(strict=True)
+    root = _resolve_existing(root)
     if not root.is_dir() or not ini.is_relative_to(root):
         raise ValueError("Target INI is outside the selected mod root.")
     for path in mod_files(root):
@@ -400,11 +411,325 @@ def _check_fx(ini, ranges, namespace, positions, allowed, mod_root):
         raise conflict
 
 
+_DETAIL_IF = re.compile(r"if\s+\$skin_detail_normal\s*==\s*1\s*&&\s*@\S+", re.I)
+_DETAIL_VIS = re.compile(r"\$skin_detail_visible\s*=\s*1", re.I)
+
+
+def _parse_block_nodes(codes, start, limit, draw_masks):
+    """Parse one section or branch arm into AST nodes for safe span coalescing.
+
+    Node tuples:
+      ("skin", first_line, last_line, mask_num)
+      ("detail", first_line, last_line)
+      ("barrier", first_line, last_line)
+      ("if", if_line, endif_line, [arm_node_lists...])
+    """
+    nodes = []
+    i = start
+    while i < limit:
+        code = codes[i]
+        if not code:
+            i += 1
+            continue
+        if _DETAIL_VIS.fullmatch(code):
+            nodes.append(("detail", i, i))
+            i += 1
+            continue
+        if _DETAIL_IF.fullmatch(code):
+            depth = 1
+            j = i + 1
+            while j < limit and depth > 0:
+                kind = _conditional(codes[j])
+                if kind == "if":
+                    depth += 1
+                elif kind == "endif":
+                    depth -= 1
+                j += 1
+            nodes.append(("detail", i, j - 1))
+            i = j
+            continue
+        kind = _conditional(code)
+        if kind == "if":
+            arms = []
+            arm_start = i + 1
+            depth = 1
+            j = i + 1
+            while j < limit:
+                ck = _conditional(codes[j])
+                if ck == "if":
+                    depth += 1
+                elif ck in ("elif", "else") and depth == 1:
+                    arms.append(_parse_block_nodes(codes, arm_start, j, draw_masks))
+                    arm_start = j + 1
+                elif ck == "endif":
+                    depth -= 1
+                    if depth == 0:
+                        arms.append(_parse_block_nodes(codes, arm_start, j, draw_masks))
+                        break
+                j += 1
+            nodes.append(("if", i, min(j, limit - 1), arms))
+            i = j + 1
+            continue
+        if i in draw_masks:
+            nodes.append(("skin", i, i, draw_masks[i]))
+        else:
+            nodes.append(("barrier", i, i))
+        i += 1
+    return _attach_detail_nodes(nodes)
+
+
+def _attach_detail_nodes(nodes):
+    """Attach adjacent detail-normal guard nodes around their hooked skin draw."""
+    merged = []
+    i = 0
+    while i < len(nodes):
+        if (nodes[i][0] == "detail" and i + 1 < len(nodes)):
+            j = i
+            while j < len(nodes) and nodes[j][0] == "detail":
+                j += 1
+            if j < len(nodes) and nodes[j][0] == "skin":
+                _, _, s_end, mask_num = nodes[j]
+                first_line = nodes[i][1]
+                last_line = s_end
+                k = j + 1
+                while k < len(nodes) and nodes[k][0] == "detail":
+                    last_line = nodes[k][2]
+                    k += 1
+                merged.append(("skin", first_line, last_line, mask_num))
+                i = k
+                continue
+        if nodes[i][0] == "skin":
+            _, first_line, last_line, mask_num = nodes[i]
+            k = i + 1
+            while k < len(nodes) and nodes[k][0] == "detail":
+                last_line = nodes[k][2]
+                k += 1
+            merged.append(("skin", first_line, last_line, mask_num))
+            i = k
+            continue
+        merged.append(nodes[i])
+        i += 1
+    return merged
+
+
+def _classify_if_node(if_node):
+    """If an if..endif block has zero barriers and >=1 skin draws all using the same mask, return mask_num."""
+    _, _, _, arms = if_node
+    masks = set()
+    for arm in arms:
+        for child in arm:
+            ck = child[0]
+            if ck == "barrier" or ck == "detail":
+                return None
+            if ck == "skin":
+                masks.add(child[3])
+            elif ck == "if":
+                cm = _classify_if_node(child)
+                if cm is None:
+                    return None
+                masks.add(cm)
+        if len(masks) > 1:
+            return None
+    return next(iter(masks)) if len(masks) == 1 else None
+
+
+def _emit_spans(nodes, spans):
+    """Collect maximal consecutive (first_line, last_line, mask_num) spans without crossing barriers."""
+    run_mask = None
+    run_start = run_end = None
+
+    def flush():
+        nonlocal run_mask, run_start, run_end
+        if run_mask is not None:
+            spans.append((run_start, run_end, run_mask))
+            run_mask = run_start = run_end = None
+
+    for node in nodes:
+        nk = node[0]
+        if nk == "skin":
+            _, f, l, m = node
+            if run_mask == m:
+                run_end = l
+            else:
+                flush()
+                run_mask, run_start, run_end = m, f, l
+        elif nk == "if":
+            hoisted = _classify_if_node(node)
+            if hoisted is not None:
+                _, f, l, _ = node
+                if run_mask == hoisted:
+                    run_end = l
+                else:
+                    flush()
+                    run_mask, run_start, run_end = hoisted, f, l
+            else:
+                flush()
+                for arm in node[3]:
+                    _emit_spans(arm, spans)
+        else:
+            flush()
+    flush()
+
+
+def _coalesce_spans(lines, draw_masks):
+    """Return sorted [(start_line, end_line, mask_num), ...] across all sections of lines."""
+    codes = [_code(l) for l in lines]
+    sec_bounds = [i for i, c in enumerate(codes) if HEADER.fullmatch(c)] + [len(lines)]
+    spans = []
+    for s_idx in range(len(sec_bounds) - 1):
+        sec_start = sec_bounds[s_idx] + 1
+        sec_end = sec_bounds[s_idx + 1]
+        if not any(sec_start <= p < sec_end for p in draw_masks):
+            continue
+        nodes = _parse_block_nodes(codes, sec_start, sec_end, draw_masks)
+        _emit_spans(nodes, spans)
+    return spans
+
+
+def _apply_spans(lines, spans, token, newline, definitions=()):
+    """Wrap each (start, end, mask_num) span with Begin..End lines and optional trailing definitions."""
+    starts_at = defaultdict(list)
+    ends_at = defaultdict(list)
+    _, _, end_name = _names(token, 1)
+    for s, e, num in spans:
+        _, begin_name, _ = _names(token, num)
+        starts_at[s].append(begin_name)
+        ends_at[e].append(end_name)
+
+    output = []
+    for pos, line in enumerate(lines):
+        if pos not in starts_at and pos not in ends_at:
+            output.append(line)
+            continue
+        indent = _indent(line)
+        ending = _eol(line, newline)
+        for bname in starts_at.get(pos, ()):
+            output.append(indent + "run = " + bname + ending)
+        output.append(line)
+        if pos in ends_at:
+            if not line.endswith(("\r", "\n")):
+                output.append(ending)
+            for ename in ends_at[pos]:
+                output.append(indent + "run = " + ename + ending)
+    if definitions:
+        if output and not output[-1].endswith(("\r", "\n")):
+            output.append(newline)
+        output.extend((newline, newline.join(definitions), newline))
+    return output
+
+
+def _strip_hook_calls_with_map(lines, token):
+    """Remove existing MaskTK/SlotTK Begin/End call lines for token and map surviving line indexes."""
+    t_low = token.casefold()
+    mask_call = re.compile(rf"(?:pre\s+|post\s+)?run\s*=\s*commandlistoilskinmasktk{re.escape(t_low)}(?:begin\d*|end)", re.I)
+    slot_call = re.compile(rf"(?:pre\s+|post\s+)?run\s*=\s*commandlistoilskinslottk{re.escape(t_low)}(?:begin|end)", re.I)
+    clean = []
+    old_to_new = {}
+    for idx, line in enumerate(lines):
+        c = _code(line)
+        if mask_call.fullmatch(c) or slot_call.fullmatch(c):
+            continue
+        old_to_new[idx] = len(clean)
+        clean.append(line)
+    return clean, old_to_new
+
+
+def _line_branch_blocks(codes):
+    """Assign each line the unique ID of its innermost enclosing if/elif/else arm (0 = section root)."""
+    stack = [0]
+    next_id = 0
+    blocks = []
+    for code in codes:
+        low = code.casefold()
+        if HEADER.fullmatch(code):
+            stack = [0]
+        if low.startswith("if ") or low.startswith("if\t"):
+            next_id += 1
+            stack.append(next_id)
+            blocks.append(stack[-1])
+        elif low.startswith("elif ") or low.startswith("elif\t") or low.startswith("else if ") or low == "else":
+            if len(stack) > 1:
+                stack.pop()
+            next_id += 1
+            stack.append(next_id)
+            blocks.append(stack[-1])
+        elif low == "endif":
+            blocks.append(stack[-1])
+            if len(stack) > 1:
+                stack.pop()
+        else:
+            blocks.append(stack[-1])
+    return blocks
+
+
+def repack_hooks(source):
+    """Re-coalesce an already toolkit-patched INI in place, preserving token, masks, slot and detail-normal."""
+    from oilskin_slot import SLOT_MARK, add_slot, slot_info
+
+    bom, encoding, text = _decode(source)
+    lines = _lines(text)
+    first, last, token = marked_block(lines, MARK)
+    masks = _block_masks(lines)
+    if not masks or [line.rstrip("\r\n") for line in lines[first:last + 1]] != _definitions(token, *masks):
+        raise ValueError("Managed OilSkin block was modified by hand.")
+    codes = [_code(l) for l in lines]
+    branch_blocks = _line_branch_blocks(codes)
+    _, _, end_name = _names(token, 1)
+    begins = [(i, num) for i, found, num in _hook_begins(codes) if found == token.casefold()]
+    ends = {i for i, code in enumerate(codes) if code.casefold() == f"run = {end_name}".casefold()}
+    draw_masks = {}
+    closed = set()
+    begin_lines = {i for i, _ in begins}
+    for b, num in begins:
+        if not 1 <= num <= len(masks):
+            raise ValueError("Invalid mask index in managed hook.")
+        close = None
+        for j in range(b + 1, len(lines)):
+            if HEADER.fullmatch(codes[j]) or j in begin_lines:
+                break
+            if j in ends:
+                close = j
+                break
+        span_d = list(_span_draws(codes, b, token))
+        if close is None or not span_d or branch_blocks[b] != branch_blocks[close]:
+            raise ValueError("Incomplete Begin/End pair in managed hook.")
+        closed.add(close)
+        for d in span_d:
+            draw_masks[d] = num
+    if closed != ends or not draw_masks:
+        raise ValueError("Unmatched End call in managed hook.")
+
+    for sec_idx, code in enumerate(codes):
+        h = HEADER.fullmatch(code)
+        if h:
+            sec_name = h[1].strip().casefold()
+            sec_entries = []
+            for j in range(sec_idx + 1, len(lines)):
+                if HEADER.fullmatch(codes[j]):
+                    break
+                if codes[j]:
+                    sec_entries.append((j, codes[j]))
+            if any(sec_idx < d < (sec_entries[-1][0] + 1 if sec_entries else sec_idx) for d in draw_masks):
+                _flow(sec_entries, sec_name)
+
+    has_slot = SLOT_MARK in text
+    s_info = slot_info(source) if has_slot else None
+    clean_lines, old_to_new = _strip_hook_calls_with_map(lines, token)
+    mapped_draws = {old_to_new[d]: num for d, num in draw_masks.items()}
+    spans = _coalesce_spans(clean_lines, mapped_draws)
+    newline = _newline(clean_lines)
+    wrapped = _apply_spans(clean_lines, spans, token, newline)
+    result = bom + "".join(wrapped).encode(encoding)
+    if has_slot:
+        result = add_slot(result, s_info[1] if s_info else 1)
+    return result
+
+
 def plan_ini(ini, source, selected_draws, mask, *, mod_root=None, slot=None):
     """Return proposed INI bytes. Draw.line is 1-based, from scanning this INI version.
 
-    mask may be absolute, or relative to ini.parent. All calls stay in the
-    original draw's current conditional branch, directly adjacent to that draw.
+    mask may be absolute, or relative to ini.parent. Consecutive selected draws and pure skin
+    conditional blocks sharing the same mask are coalesced into a single Begin..End span.
     Supply mod_root to check named command lists in active sibling INIs as well.
     slot is a character number: also add the character slot (oilskin_slot). An INI
     that already has a slot keeps it, and newly connected draws join it.
@@ -443,6 +768,7 @@ def plan_ini(ini, source, selected_draws, mask, *, mod_root=None, slot=None):
     for section in selected:
         _flow(ranges[section], section)
 
+    newline = _newline(lines)
     markers = [i for i, line in enumerate(lines) if line.strip().startswith(MARK)]
     if markers:
         error = ExistingHookError("managed", ini, "Existing managed hooks differ from this selection or mask path. "
@@ -469,33 +795,48 @@ def plan_ini(ini, source, selected_draws, mask, *, mod_root=None, slot=None):
         else:
             block = None
         codes = [_code(line) for line in lines]
-        begins = {i for i, found, _ in _hook_begins(codes) if found == token.casefold()}
+        branch_blocks = _line_branch_blocks(codes)
+        begins_list = [(i, num) for i, found, num in _hook_begins(codes) if found == token.casefold()]
+        begins = {i for i, _ in begins_list}
         ends = {i for i, code in enumerate(codes) if code.casefold() == f"run = {end}".casefold()}
-        # Begin, the draw, End. A detail-normal layer may put its own lines on either side of the draw.
-        hooked, closed = set(), set()
-        for b in begins:
-            draw = _next_draw(codes, b)
-            close = next((i for i in _reach(draw, len(lines)) if i in ends), None) if draw is not None else None
-            if close is None or any(i in begins for i in range(b + 1, close)):
+        hooked_map = {}
+        closed = set()
+        for b, num in begins_list:
+            close = None
+            for j in range(b + 1, len(lines)):
+                if HEADER.fullmatch(codes[j]) or j in begins:
+                    break
+                if j in ends:
+                    close = j
+                    break
+            span_d = list(_span_draws(codes, b, token))
+            if close is None or not span_d or branch_blocks[b] != branch_blocks[close]:
                 raise error
-            hooked.add(draw)
             closed.add(close)
+            for d in span_d:
+                hooked_map[d] = num
         if closed != ends:
             raise error
         slot_names = {f"run = commandlistoilskinslottk{token}{part}".casefold() for part in ("begin", "end")}
         slots = {i for i, line in enumerate(lines) if re.sub(r"\s*=\s*", " = ", _code(line)).casefold() in slot_names}
         _check_fx(ini, ranges, namespace, positions, begins | ends | slots, mod_root)
-        # Keep every connected draw and wrap only the newly selected ones.
-        positions = positions - hooked
-        if not positions:
+        # Keep every connected draw's mask and join only the newly selected ones.
+        new_positions = positions - set(hooked_map)
+        if not new_positions:
             return source
-        definitions = ()
         if block is not None:
             newline_here = _eol(lines[first], "\r\n")
             lines = lines[:first] + [line + newline_here for line in block[:-1]] + [lines[last].rstrip("\r\n") + _eol(lines[last], "")] + lines[last + 1:]
-            # Line numbers after the block move; the block sits after every draw it hooks.
             shift = len(block) - (last - first + 1)
-            positions = {p + shift if p > last else p for p in positions}
+            hooked_map = {(p + shift if p > last else p): num for p, num in hooked_map.items()}
+            new_positions = {p + shift if p > last else p for p in new_positions}
+        combined = dict(hooked_map)
+        for p in new_positions:
+            combined[p] = number
+        clean_lines, old_to_new = _strip_hook_calls_with_map(lines, token)
+        mapped_draws = {old_to_new[d]: num for d, num in combined.items()}
+        spans = _coalesce_spans(clean_lines, mapped_draws)
+        output = _apply_spans(clean_lines, spans, token, newline)
     else:
         _check_fx(ini, ranges, namespace, positions, set(), mod_root)
         # Use a file-specific suffix so separate INIs sharing a namespace do not
@@ -505,22 +846,10 @@ def plan_ini(ini, source, selected_draws, mask, *, mod_root=None, slot=None):
         if any(name.casefold() in text.casefold() for name in (resource, begin, end)):
             raise ValueError("Generated INI names are already in use. Review the existing patch.")
         definitions = _definitions(token, relative)
-    newline = _newline(lines)
-    output = []
-    for pos, line in enumerate(lines):
-        if pos not in positions:
-            output.append(line)
-            continue
-        indent = _indent(line)
-        ending = _eol(line, newline)
-        output.extend((indent + "run = " + begin + ending, line))
-        if not line.endswith(("\r", "\n")):
-            output.append(ending)
-        output.append(indent + "run = " + end + ending)
-    if definitions:
-        if not output[-1].endswith(("\r", "\n")):
-            output.append(newline)
-        output.extend((newline, newline.join(definitions), newline))
+        draw_masks = {p: 1 for p in positions}
+        spans = _coalesce_spans(lines, draw_masks)
+        output = _apply_spans(lines, spans, token, newline, definitions=definitions)
+
     result = bom + "".join(output).encode(encoding)
     from oilskin_slot import SLOT_MARK, add_slot
     if slot is not None or SLOT_MARK in text:

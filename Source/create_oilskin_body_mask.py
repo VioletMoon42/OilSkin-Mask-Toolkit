@@ -39,6 +39,7 @@ try:
 except ImportError:
     sys.exit("Pillow is required. Install it with: python -m pip install Pillow")
 
+from oilskin_ini_patch import _resolve_existing
 from oilskin_mask_dds import dds_bytes, read_coverage
 from oilskin_mod_files import dds_resources, write_new
 
@@ -71,7 +72,13 @@ def verified_phoenix(texture):
 def grayscale_mask(texture):
     try:
         with Image.open(texture) as image:
-            if image.format != "DDS" or not {"R", "G", "B"}.issubset(image.getbands()):
+            if image.format != "DDS":
+                return False
+            bands = image.getbands()
+            if bands == ("L",):
+                low, high = image.getextrema()
+                return low != high
+            if not {"R", "G", "B"}.issubset(bands):
                 return False
             red = image.getchannel("R")
             low, high = red.getextrema()
@@ -80,7 +87,7 @@ def grayscale_mask(texture):
                 low != high
                 and pixels == image.getchannel("G").tobytes()
                 and pixels == image.getchannel("B").tobytes()
-                and ("A" not in image.getbands() or image.getchannel("A").getextrema() == (255, 255))
+                and ("A" not in bands or image.getchannel("A").getextrema() == (255, 255))
             )
     except (OSError, ValueError, NotImplementedError, Image.DecompressionBombError):
         return False
@@ -198,11 +205,11 @@ def choose_mod():
 def suggest_from_files(root, diffuse, reference):
     from oilskin_suggest import suggest_mask
 
-    with Image.open((root / diffuse).resolve(strict=True)) as color:
+    with Image.open(_resolve_existing(root / diffuse)) as color:
         if color.format != "DDS":
             raise ValueError("--diffuse expects the diffuse/albedo DDS of the target atlas.")
         if reference:
-            with Image.open((root / reference).resolve(strict=True)) as material:
+            with Image.open(_resolve_existing(root / reference)) as material:
                 if material.format != "DDS":
                     raise ValueError("--reference expects a matching LightMap or MaterialMap DDS.")
                 return suggest_mask(color, material)
@@ -249,11 +256,11 @@ def mask_from_atlas(texture, args):
 def run(args, root, atlas=None):
     output = args.output or Path("OilSkin_Body_Mask.dds")
     if args.grid or args.skin_at:
-        texture = atlas or (root / args.diffuse).resolve(strict=True)
+        texture = atlas or _resolve_existing(root / args.diffuse)
         mask = mask_from_atlas(texture, args)
         print(f"Atlas: {texture}")
     elif args.source:
-        texture = (root / args.source).resolve(strict=True)
+        texture = _resolve_existing(root / args.source)
         mask = select_channel(texture, args.channel, args.invert)
         print(f"Source: {texture} [{args.channel}, manual]")
     elif args.suggest:
@@ -338,7 +345,7 @@ def main(*, raise_missing=False):
         chosen = args.mod if args.mod is not None else choose_mod()
         if chosen is None:
             return
-        target = chosen.resolve(strict=True)
+        target = _resolve_existing(chosen)
         atlas = target if target.is_file() and target.suffix.lower() == ".dds" else None
         if not atlas and not target.is_dir():
             raise ValueError(f"Choose a mod folder or a DDS atlas: {target}")

@@ -1,4 +1,4 @@
-﻿# OilSkin Mask Toolkit 3.3 · Reference
+﻿# OilSkin Mask Toolkit 3.4 · Reference
 
 [Back to quick start](../README_EN.md)
 
@@ -109,7 +109,10 @@ Character slots (3.2): when applying, **--panel-name "Sigrid"** sets the name th
 
 ```bat
 python Apply_OilSkin_Mod.py "D:\Mods\MyMod" --ini MyMod.ini --add-slot --panel-name "Sigrid"
+python Apply_OilSkin_Mod.py "D:\Mods" --optimize
 ```
+
+Optimize earlier connections (3.4): **--optimize** prints a preview table of planned INI hook coalescing and `BC4_UNORM` mask savings for one mod or an entire `Mods` folder; add **--apply** to install (**--max-mask-size 4096** or **0** adjusts the size cap; default 2048).
 
 To make a standalone DDS, choose the example that matches your source.
 
@@ -144,7 +147,7 @@ Click **Apply DDS + INI** to keep the original and create a separate detail DDS 
 
 Supported input normals are linear RGBA8, BGRA8, BC3 (DXT5) and BC7. The detail DDS uses **linear BC7 (BC7_UNORM)** and retains the source mip levels. At zero intensity an existing linear BC7 file is reused unchanged. Other formats are converted to BC7. Lossy block compression can slightly change decoded channel values.
 
-For game-ready BC7 masks and normals, both base dimensions must be multiples of four. Other base sizes stop export and leave the source intact. Smaller mip levels may have odd dimensions or end at 1×1.
+For game-ready BC4/BC7 masks and normals, both base dimensions must be multiples of four. Other base sizes stop export and leave the source intact. Smaller mip levels may have odd dimensions or end at 1×1.
 
 **Backups and restore.** Both skin detail modes save the pre-installation INI alongside the mod with the suffix `.pre-oilskin-normal.bak`. Restoring the latest change keeps this backup. For an older installation, open **INI / backup folder** to extract the original INI saved in its installation record.
 
