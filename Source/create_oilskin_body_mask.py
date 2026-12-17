@@ -40,7 +40,7 @@ except ImportError:
     sys.exit("Pillow is required. Install it with: python -m pip install Pillow")
 
 from oilskin_ini_patch import _resolve_existing
-from oilskin_mask_dds import dds_bytes, read_coverage
+from oilskin_mask_dds import dds_bytes_bc4, read_coverage
 from oilskin_mod_files import dds_resources, write_new
 
 
@@ -169,7 +169,7 @@ def save_mask(mask, output, preview):
             raise ValueError(f"Expected an output ending in {suffix}: {path}")
         if path.exists() or path.is_symlink():
             raise FileExistsError(f"Output already exists: {path}. Choose another name with -o or --preview.")
-    payload = dds_bytes(mask)
+    payload = dds_bytes_bc4(mask, max_dim=2048, half_res=True)
     write_new(output, payload)
     if preview:
         try:

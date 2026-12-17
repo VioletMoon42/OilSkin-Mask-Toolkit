@@ -3,6 +3,18 @@
 창 제목과 `Apply_OilSkin_Mod.py --version`에서 지금 쓰는 버전을 확인할 수 있습니다.
 The window title and `Apply_OilSkin_Mod.py --version` show the version in use.
 
+## 3.4.1 · 2026-12-17
+
+### 한국어
+
+- **모든 생성 DDS를 블록 압축으로 통일했습니다.** 캐릭터 슬롯 이름표 그림(`OilSkin_Name_*.dds`, `394×52`)도 무압축 BGRA 대신 `BC7_UNORM` 블록 압축으로 저장해 나히다 데스크탑 등의 비압축 DDS 경고가 뜨지 않습니다.
+- **광택 마스크는 기본 절반 해상도(`BC4_UNORM`, 최대 2048px)로 더 가볍게 저장되고, 잔결 노말은 원본 해상도를 그대로 유지합니다.** ‘광택 + 잔결 노말’을 함께 만들 때도 잔결 노말에는 축소 전 원본 해상도 마스크가 전달되어 원본 노말 품질을 해치지 않습니다.
+
+### English
+
+- **Every generated DDS is now block-compressed.** Panel name pictures (`OilSkin_Name_*.dds`, `394×52`) are encoded as `BC7_UNORM` instead of uncompressed BGRA, avoiding uncompressed-DDS warnings in mod managers.
+- **Shine masks default to half-resolution `BC4_UNORM` (capped at 2048px) while skin-detail normals retain full native resolution.** Combined Shine + skin detail installs still feed full-resolution coverage into normal-detail generation.
+
 ## 3.4.0 · 2026-12-17
 
 ### 한국어

@@ -116,7 +116,7 @@ class MaskSelection:
 
 def save_mask(mask, output, preview=None):
     from oilskin_mod_files import write_new
-    from oilskin_mask_dds import dds_bytes, read_coverage
+    from oilskin_mask_dds import dds_bytes_bc4, read_coverage
 
     output = Path(output)
     targets = [output]
@@ -132,7 +132,7 @@ def save_mask(mask, output, preview=None):
             raise FileExistsError(tr("이미 있는 파일입니다. 새 이름을 선택하세요.\n{path}", path=path))
     if not mask.getbbox():
         raise ValueError(tr("현재 선택된 피부 영역이 없습니다."))
-    payload = dds_bytes(mask)
+    payload = dds_bytes_bc4(mask, max_dim=2048, half_res=True)
     write_new(output, payload)
     if preview is not None:
         try:

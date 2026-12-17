@@ -1479,7 +1479,7 @@ class InstallWindow:
         from oilskin_normal import prepare_detail_preview
 
         name = next(iter(plan.normal_sources))
-        mask = self.coverage(plan.payload)
+        mask = self.coverage(plan.normal_mask_payload or plan.payload)
         self.detail_preview = prepare_detail_preview(plan.read_normal_source(name), mask, size=(80, 30))
         self.show_swatch(0, self.detail_preview.original)
         self.show_swatch(1, self.detail_preview.render(plan.normal_intensity))

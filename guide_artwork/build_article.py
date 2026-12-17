@@ -19,7 +19,13 @@ from PIL import Image
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--release", type=Path, required=True)
-release = parser.parse_args().release.resolve(strict=True)
+release = parser.parse_args().release
+try:
+    release = release.resolve(strict=True)
+except PermissionError:
+    if not release.is_dir():
+        raise
+    release = release.resolve()
 bundle = release / "아카라이브_게시자료"
 md = bundle / "아카라이브_배포글.md"
 preview = bundle / "아카라이브_배포글.html"

@@ -110,22 +110,30 @@ def dds_bytes(mask):
         coverage = coverage.resize(next_size, Image.Resampling.BOX)
 
 
-def scaled_mask_size(width, height, max_dim=2048):
-    """Keep aspect ratio and 4-texel alignment while capping the longer side at max_dim."""
+def scaled_mask_size(width, height, max_dim=2048, *, half_res=False, min_dim=256):
+    """Keep aspect ratio and 4-texel alignment with optional half-resolution downscale and max_dim cap."""
     require_game_size(width, height)
-    if not max_dim or max(width, height) <= max_dim:
+    tw, th = float(width), float(height)
+    if half_res and max(width, height) > min_dim:
+        half_scale = max(0.5, float(min_dim) / float(max(width, height)))
+        tw *= half_scale
+        th *= half_scale
+    if max_dim and max(tw, th) > max_dim:
+        cap_scale = float(max_dim) / float(max(tw, th))
+        tw *= cap_scale
+        th *= cap_scale
+    if round(tw) == width and round(th) == height:
         return width, height
-    scale = max_dim / float(max(width, height))
-    nw = max(4, int(round(width * scale / 4.0)) * 4)
-    nh = max(4, int(round(height * scale / 4.0)) * 4)
+    nw = max(4, int(round(tw / 4.0)) * 4)
+    nh = max(4, int(round(th / 4.0)) * 4)
     return nw, nh
 
 
-def dds_bytes_bc4(mask, *, max_dim=0):
+def dds_bytes_bc4(mask, *, max_dim=0, half_res=False):
     """Encode linear 8-bit coverage directly into linear BC4_UNORM with a full mip chain."""
     coverage = mask.convert("L") if mask.mode != "L" else mask
     width, height = coverage.size
-    nw, nh = scaled_mask_size(width, height, max_dim=max_dim)
+    nw, nh = scaled_mask_size(width, height, max_dim=max_dim, half_res=half_res)
     if (nw, nh) != (width, height):
         coverage = coverage.resize((nw, nh), Image.Resampling.BOX)
         width, height = nw, nh
@@ -138,15 +146,15 @@ def dds_bytes_bc4(mask, *, max_dim=0):
         coverage = coverage.resize(next_size, Image.Resampling.BOX)
 
 
-def optimize_mask_bytes(data, *, max_dim=2048):
+def optimize_mask_bytes(data, *, max_dim=2048, half_res=False):
     """Convert any supported mask DDS into a mipmapped BC4_UNORM mask capped at max_dim.
 
-    Idempotent: if data is already a full-mip DX10 BC4_UNORM within max_dim, returns data unchanged.
+    Idempotent when half_res=False: if data is already a full-mip DX10 BC4_UNORM within max_dim, returns data unchanged.
     """
     fmt = _format(data)
     old_h, old_w = struct.unpack_from("<II", data, 12)
     old_mips = max(1, struct.unpack_from("<I", data, 28)[0])
-    new_w, new_h = scaled_mask_size(old_w, old_h, max_dim=max_dim)
+    new_w, new_h = scaled_mask_size(old_w, old_h, max_dim=max_dim, half_res=half_res)
     full_mips = max(new_w, new_h).bit_length()
     old_fmt_name = ("BC4_UNORM" if fmt in (80, "BC4_FOURCC") else
                     "BC7_UNORM_SRGB" if fmt == 99 else
@@ -164,16 +172,17 @@ def optimize_mask_bytes(data, *, max_dim=2048):
                      old_bytes=len(data), new_bytes=len(out))
 
 
-def selection_payload(mask, effect, *, max_dim=2048):
-    if effect != "normal":
-        return dds_bytes_bc4(mask, max_dim=max_dim)
-    # The normal-only path never binds or installs this mask. Keep selection precision.
+def selection_payload(mask, effect, *, max_dim=2048, half_res=True):
+    if effect == "mask":
+        return dds_bytes_bc4(mask, max_dim=max_dim, half_res=half_res)
+    # Keep full atlas resolution in memory when detail normal is requested (`normal` or `both`);
+    # `make_plan` exports the half-res BC4 mask DDS for `both` while feeding full-res coverage to normal detail!
     with io.BytesIO() as stream:
         mask.convert("L").save(stream, format="DDS")
         return stream.getvalue()
 
 
-def game_mask(data, *, max_dim=2048):
+def game_mask(data, *, max_dim=2048, half_res=False):
     """Keep a matching supplied BC4_UNORM mask, or export an optimized BC4_UNORM copy of its R coverage."""
-    out, _ = optimize_mask_bytes(data, max_dim=max_dim)
+    out, _ = optimize_mask_bytes(data, max_dim=max_dim, half_res=half_res)
     return out

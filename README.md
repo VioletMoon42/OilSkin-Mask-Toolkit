@@ -49,7 +49,7 @@
    ```
 4. **게임 쪽 준비** — 게임에서 광택을 보려면 공용 FX(`KatMatcapFX_v12 + ZZZOilSkin 3.2`)가 `ZZMI/Mods`에 있어야 합니다. 공용 FX는 이 저장소에 들어 있지 않으니 [나히다 배포 페이지](https://nahida.live/akasha/mod/BtppHhnITvxtDywlIfrN8)에서 받으세요.
 
-사용 순서(INI 열기 → 텍스처 고르기 → 마스크 만들기 → 적용)는 [빠른 가이드](https://oilskin-guide.pages.dev/)와 [README_KO.md](README_KO.md)를 보세요. 그림 가이드는 [Docs/Guide](Docs/Guide)에 13쪽씩 있습니다.
+사용 순서(INI 열기 → 텍스처 고르기 → 마스크 만들기 → 적용)는 [빠른 가이드](https://oilskin-guide.pages.dev/)와 [README_KO.md](README_KO.md)를 보세요. 그림 가이드는 [Docs/Guide](Docs/Guide)에 15장씩 있습니다.
 
 <details>
 <summary><b>English · install in brief</b></summary>

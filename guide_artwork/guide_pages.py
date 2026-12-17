@@ -17,6 +17,7 @@ def draw_pages(lang):
     character_slot(lang)
     update(lang)
     multi_texture(lang)
+    optimize_mods(lang)
 
 
 def start(lang):
@@ -357,9 +358,9 @@ def update(lang):
              "把新文件夹放进 ZZMI/Mods，旧文件夹请删除、移出 Mods，或在名称前加上 DISABLED。两者名称不同，不会覆盖；两份同时启用会冲突。已选的高光、强度和快捷栏都会保留。"))
     p.code([("ZZMI/Mods",False),("    DISABLED KatMatcapFX_v12 + ZZZOilSkin",False),("    KatMatcapFX_v12 + ZZZOilSkin 3.2",True)])
     p.step(2,T("툴킷 새로 받기","Get the new toolkit","换用新版工具"),
-           T("예전 툴킷 폴더는 지우고 최신 툴킷(OilSkin_Mask_Toolkit_3.4)을 쓰세요. 창 제목에 v3.4.0이 보이면 됩니다.",
-             "Delete the old toolkit folder and use the latest toolkit (OilSkin_Mask_Toolkit_3.4). The window title shows v3.4.0.",
-             "删除旧版工具文件夹，改用最新工具（OilSkin_Mask_Toolkit_3.4）。窗口标题显示 v3.4.0 即可。"))
+           T("예전 툴킷 폴더는 지우고 최신 툴킷(OilSkin_Mask_Toolkit_3.4)을 쓰세요. 창 제목에 v3.4.1이 보이면 됩니다.",
+             "Delete the old toolkit folder and use the latest toolkit (OilSkin_Mask_Toolkit_3.4). The window title shows v3.4.1.",
+             "删除旧版工具文件夹，改用最新工具（OilSkin_Mask_Toolkit_3.4）。窗口标题显示 v3.4.1 即可。"))
     p.step(3,T("기존 모드에 ‘캐릭터 슬롯 추가’","Add character slot to your mods","给已有模组点“添加角色栏位”"),
            T("툴킷에서 폴더나 INI를 지정하고, 패널에 보일 이름을 적은 뒤 ‘캐릭터 슬롯 추가’를 누르면 끝입니다. 광택 연결은 그대로입니다.",
              "In the toolkit, open the mod folder or INI, type the name for the panel and click Add character slot. That is all; the shine stays as it is.",
@@ -401,3 +402,32 @@ def multi_texture(lang):
              "Textures with the same picture share one mask by themselves, and a mostly shared layout turns on One mask for all. With one mask you can add skin detail too. If you apply one texture first, the toolkit checks the remaining skin textures and tells you to continue.",
              "图案相同的贴图会自动共用一张遮罩，布局基本相同时会开启“全部共用一个遮罩”。只用一张遮罩时也可以同时加细纹法线。先只应用一张贴图时，工具会勾选剩下的皮肤贴图并提示继续。"))
     p.finish("13_MultiTexture")
+
+
+def optimize_mods(lang):
+    p=Page(lang,14,T("기존 모드 최적화와 폴더 전체 점검 (3.4)","Optimize existing mods & folder check (3.4)","优化现有模组与全文件夹检查（3.4）"),
+           T("예전 버전(3.0~3.3)으로 연결한 모드를 다시 칠하지 않고 새 양식(연속 구간 병합 + 선형 BC4 마스크)으로 가볍게 업데이트합니다.",
+             "Upgrade mods connected with 3.0–3.3 to the lighter 3.4 format (coalesced hook spans + linear BC4 masks) without repainting.",
+             "无需重新绘制遮罩，即可将 3.0–3.3 接入的旧版模组升级为更轻量的 3.4 格式（连续区间合并 + 线性 BC4 遮罩）。"))
+    p.step(1,T("열려 있는 모드 하나만 업데이트","Optimize one opened mod","直接优化当前打开的模组"),
+           T("캐릭터 INI를 열었을 때 예전 양식이 감지되면 1번 탭 아래의 ‘기존 연결 최적화’ 버튼이 켜집니다. 누르면 바뀔 INI 훅 수와 마스크 용량을 보여 준 뒤 한 번에 반영합니다.",
+             "When an opened INI uses the older layout, ‘Optimize existing hook’ at the bottom of tab 1 lights up. Click it to review the hook and mask savings and upgrade in place.",
+             "打开旧格式的角色 INI 时，第 1 页底部的“优化现有连接”按钮会亮起。点击即可查看预计减少的钩子数和遮罩体积并直接更新。"))
+    p.step(2,T("Mods 폴더 전체 점검과 선택 업데이트","Scan your Mods folder and update selected mods","检查整个 Mods 文件夹并批量更新"),
+           T("위쪽 제목 줄의 ‘폴더 전체 점검…’을 누르면 Mods 폴더 안의 모든 OilSkin 모드를 찾아 표로 보여 줍니다. ① 폴더를 확인하고 ② 업데이트할 모드를 체크한 뒤 ③ ‘선택한 모드 업데이트’를 누르세요.",
+             "Click ‘Scan Mods folder…’ in the header to list every OilSkin mod in a preview table. ① Check the folder, ② tick the mods you want, and ③ click ‘Update selected mods’.",
+             "点击顶部标题栏的“检查整个文件夹…”，即可在预览表中列出所有已接入 OilSkin 的模组。① 确认文件夹，② 勾选要更新的模组，③ 点击“更新所选模组”。"))
+    p.photo(marked_screen("batch_optimize",lang),
+            T("연속 피부 부위는 한 번의 구간으로 묶이고, 4K~8K BC7 마스크는 선형 BC4_UNORM으로 줄어 VRAM 사용량이 최대 85~97% 감소합니다.",
+              "Consecutive skin draws merge into one span, and 4K–8K BC7 masks convert to linear BC4_UNORM, cutting mask VRAM by up to 85–97%.",
+              "连续皮肤部位合并为单组区间，4K–8K BC7 遮罩转换为线性 BC4_UNORM，遮罩显存占用最高减少 85–97%。"),maxh=560)
+    p.step(3,T("명령줄에서도 같은 표 확인","Same preview table from the command line","命令行也可查看同样的预览表"),
+           T("--optimize는 변경 예정 표만 보여 주고, 뒤에 --apply를 덧붙이면 실제로 업데이트합니다.",
+             "--optimize prints the preview table without writing files; add --apply to install the updates.",
+             "--optimize 仅打印预计变更表而不改动文件；在末尾加上 --apply 即可执行更新。"))
+    p.code([("python Apply_OilSkin_Mod.py D:\\Mods --optimize",True),
+            ("python Apply_OilSkin_Mod.py D:\\Mods --optimize --apply",False)])
+    p.note(T("업데이트 전 각 모드 폴더 안에 기존 INI만 .bak으로 백업합니다. 저장해 둔 캐릭터별 광택·이름표·잔결 노말·복구 기록은 그대로 유지되며, 손으로 연결한 모드는 원본을 건드리지 않습니다. 새로 만드는 마스크는 기본 절반 해상도(최대 2048px) BC4로, 이름표는 BC7 압축으로, 잔결 노말은 원본 해상도 그대로 저장됩니다(3.4.1).",
+             "Only each prior INI is backed up as .bak inside its mod folder. Saved per-character looks, name pictures, skin-detail normals and undo records stay intact, and hand-wired INIs are left untouched. New masks default to half-resolution BC4 (2048px cap), name pictures use BC7 compression, and detail normals keep full native resolution (3.4.1).",
+             "更新前仅在各模组文件夹内将原 INI 备份为 .bak。已保存的角色专属光泽、名称图片、细纹法线与还原记录均保持不变，手动接入的模组保持原样。新建遮罩默认保存为半分辨率 BC4（上限 2048px），名称图片采用 BC7 压缩，细纹法线完整保留原始分辨率（3.4.1）。"))
+    p.finish("14_Optimize")

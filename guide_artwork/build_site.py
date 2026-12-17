@@ -264,7 +264,14 @@ if __name__ == "__main__":
     parser.add_argument("--toolkit", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    site = Site(args.toolkit.resolve(strict=True))
+    tk_dir = args.toolkit
+    try:
+        tk_dir = tk_dir.resolve(strict=True)
+    except PermissionError:
+        if not tk_dir.is_dir():
+            raise
+        tk_dir = tk_dir.resolve()
+    site = Site(tk_dir)
     site.build()
     out = args.output
     web = out / "site"

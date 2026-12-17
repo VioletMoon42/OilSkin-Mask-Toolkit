@@ -107,6 +107,7 @@ class Plan:
     base_patched: bytes | None = None  # with a skin-detail layer on top: the INI before it, with the new parts
     more: dict = field(default_factory=dict)  # masks of other textures in the same patch: {DDS path: bytes}
     parts: tuple = ()  # ((draw ids, DDS path), ...) in the order they were planned; empty = one mask
+    normal_mask_payload: bytes | None = None  # full-resolution mask retained for normal-detail generation
 
     def masks(self):
         """Every mask this patch connects, the first one first."""
@@ -148,7 +149,7 @@ class Plan:
             else:
                 from oilskin_normal import make_detail
 
-                mask = read_coverage(self.payload)
+                mask = read_coverage(self.normal_mask_payload or self.payload)
                 files = {name: make_detail(self.read_normal_source(name), mask, normal_intensity)
                          for name in self.normal_sources}
             if self.effect == "both":
@@ -262,8 +263,12 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
     slot_id = None
     extra = {}
     base = base_patched = None
+    full_mask_payload = mask_bytes
     if effect != "normal":
-        exported = game_mask(mask_bytes)
+        # Halve mask resolution when building from a raw selection (e.g. `effect == "both"` memory DDS),
+        # while keeping an already-compressed supplied `--mask` DDS at its stored resolution (capped at 2048).
+        is_raw_selection = source is None and len(mask_bytes) >= 128 and mask_bytes[84:88] != b"DX10"
+        exported = game_mask(mask_bytes, half_res=is_raw_selection)
         if source == dds and exported != mask_bytes:
             dds = dds.with_name(dds.stem + "_sRGB.dds")
         mask_bytes = exported
@@ -303,7 +308,8 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
             raise ValueError(f"Another file uses the name picture filename. Preserving it: {path}")
     plan = Plan(root, ini, dds, ids, original, patched, mask_bytes, effect, normal_key, normal_intensity,
                 slot_id=slot_id, extra=extra,
-                base_patched=base_patched if effect == "mask" and base is not None else None)
+                base_patched=base_patched if effect == "mask" and base is not None else None,
+                normal_mask_payload=full_mask_payload)
     if after is not None:
         more = dict(after.more)
         if dds not in after.masks():
@@ -316,7 +322,7 @@ def make_plan(root, ini, draw_ids, mask_bytes, *, mask_name="OilSkin_Body_Mask.d
     if effect != "mask":
         from oilskin_normal import build_normal_plan
 
-        mask = read_coverage(mask_bytes)
+        mask = read_coverage(full_mask_payload)
         if not mask.getbbox():
             raise ValueError("Select a non-empty skin area for the normal detail.")
         try:

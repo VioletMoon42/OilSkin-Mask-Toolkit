@@ -15,7 +15,7 @@
 
 [9. Make a detail normal and a toggle from the mask](Guide/EN/09_SkinNormal.png) · [10. Apply, toggle and restore the normal](Guide/EN/10_NormalToggle.png)
 
-[11. A look for each character (3.2)](Guide/EN/11_CharacterSlot.png) · [12. Updating from 3.1 to 3.2](Guide/EN/12_Update.png) · [13. Skin split across textures (3.3)](Guide/EN/13_MultiTexture.png)
+[11. A look for each character (3.2)](Guide/EN/11_CharacterSlot.png) · [12. Updating from 3.1 to 3.2](Guide/EN/12_Update.png) · [13. Skin split across textures (3.3)](Guide/EN/13_MultiTexture.png) · [14. Optimize existing mods & folder check (3.4)](Guide/EN/14_Optimize.png)
 
 **[Skin detail normal guide](Skin_Normal_EN.md)**
 

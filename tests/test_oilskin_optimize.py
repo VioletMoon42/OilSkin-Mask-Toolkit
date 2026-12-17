@@ -367,6 +367,41 @@ class MigrationAndBatchPreviewTests(unittest.TestCase):
         self.assertEqual(ini_r.read_bytes(), raw_robin)
         self.assertEqual(struct.unpack_from("<I", (mod_r / "OilSkin_Body_Mask.dds").read_bytes(), 128)[0], 80)
 
+    def test_half_res_bc4_mask_keeps_full_res_detail_normal_and_compressed_name_dds(self):
+        mod_h = self.tmp / "half_res_mod"
+        ini_h = make_mod(mod_h)
+        # Upgrade test mod diffuse & normal to 512x512 so half-res downscales mask to 256x256 while normal stays 512x512
+        rng = np.random.default_rng(7)
+        Image.fromarray(rng.integers(0, 255, (512, 512, 4), dtype=np.uint8), "RGBA").save(mod_h / "BodyDiffuse.dds")
+        Image.fromarray(np.full((512, 512, 4), (128, 128, 255, 255), np.uint8), "RGBA").save(mod_h / "BodyNormalMap.dds")
+
+        code, out = cli(mod_h, "--ini", "Body.ini", "--draws", "1", "--grid", "2x2", "--cells", "1",
+                        "--diffuse", "BodyDiffuse.dds", "--effect", "both", "--apply")
+        self.assertEqual(code, 0, out)
+
+        # 1) Mask DDS: half resolution (256x256) and BC4_UNORM (80)
+        mask_raw = (mod_h / "OilSkin_Body_Mask.dds").read_bytes()
+        mh, mw = struct.unpack_from("<II", mask_raw, 12)
+        self.assertEqual((mw, mh), (256, 256))
+        self.assertEqual(struct.unpack_from("<I", mask_raw, 128)[0], 80)
+
+        # 2) Detail Normal DDS: MUST keep full original resolution (512x512) and BC7_UNORM (98)
+        detail_files = list(mod_h.glob("OilSkin_DetailNormal*.dds"))
+        self.assertEqual(len(detail_files), 1)
+        det_raw = detail_files[0].read_bytes()
+        dh, dw = struct.unpack_from("<II", det_raw, 12)
+        self.assertEqual((dw, dh), (512, 512))
+        self.assertEqual(struct.unpack_from("<I", det_raw, 128)[0], 98)
+
+        # 3) Panel Name DDS: MUST be compressed DX10 BC7_UNORM (98) at 394x52 (not uncompressed BGRA)
+        name_files = list(mod_h.glob("OilSkin_Name_*.dds"))
+        self.assertEqual(len(name_files), 1)
+        n_raw = name_files[0].read_bytes()
+        nh, nw = struct.unpack_from("<II", n_raw, 12)
+        self.assertEqual((nw, nh), (394, 52))
+        self.assertEqual(n_raw[84:88], b"DX10")
+        self.assertEqual(struct.unpack_from("<I", n_raw, 128)[0], 98)
+
 
 if __name__ == "__main__":
     unittest.main()

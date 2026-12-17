@@ -314,7 +314,7 @@ def _font(text, size):
 
 
 def name_picture(text):
-    """The character's name for the panel as an uncompressed 32-bit DDS, left aligned, shrunk to fit."""
+    """The character's name for the panel as a BC7_UNORM compressed DDS, left aligned, shrunk to fit."""
     from PIL import Image, ImageDraw
 
     text = " ".join(str(text).split())
@@ -333,11 +333,27 @@ def name_picture(text):
     while draw.textlength(shown, font=font) > w and len(shown) > 1:
         shown = shown[:-2] + "\u2026"
     draw.text((0, h / 2), shown, font=font, fill=colour + (255,), anchor="lm")
-    return dds_bgra(image)
+    return dds_bc7_rgba(image)
+
+
+def dds_bc7_rgba(image):
+    """Encode an RGBA panel picture (including non-multiple-of-4 widths like 394x52) as DX10 BC7_UNORM."""
+    from PIL import Image
+    from oilskin_bc7 import dds_header, encode_blocks
+
+    image = image.convert("RGBA")
+    w, h = image.size
+    pw, ph = (w + 3) // 4 * 4, (h + 3) // 4 * 4
+    if (pw, ph) != (w, h):
+        padded = Image.new("RGBA", (pw, ph), (246, 248, 250, 0))
+        padded.paste(image, (0, 0))
+    else:
+        padded = image
+    return dds_header(w, h, 1, srgb=False, alpha_mode=1) + encode_blocks(padded)
 
 
 def dds_bgra(image):
-    """A plain DDS (A8R8G8B8, no mipmaps) that 3DMigoto loads as B8G8R8A8_UNORM."""
+    """Legacy plain DDS helper kept for reference; name_picture now emits compressed BC7_UNORM."""
     image = image.convert("RGBA")
     w, h = image.size
     header = struct.pack("<4s7I11I8I5I", b"DDS ", 124, 0x100F, h, w, w * 4, 0, 0, *([0] * 11),

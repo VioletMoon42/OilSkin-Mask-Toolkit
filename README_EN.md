@@ -6,7 +6,7 @@ Want shiny skin and matte gloves? A **mask** is a picture of where the shine goe
 ![1 Pick the skin textures → 2 Paint the mask → 3 Review the INI diff and apply](Docs/readme/workflow_EN.png)
 
 
-**New in 3.4 · lighter BC4 masks and in-place mod optimization** — consecutive skin draws and pure-skin toggles coalesce into one hook span, and shine masks are stored as single-channel linear `BC4_UNORM` (2048px cap by default, preserving aspect ratio), cutting mask size and VRAM use by up to 85–97%. For mods connected with earlier versions, click **Optimize existing hook** at the bottom of tab 1, or **Scan Mods folder…** in the header (`--optimize`) to inspect a preview table of your `Mods` folder and upgrade selected mods in one go. [3.4 notes (Korean)](Docs/3.4버전_변경점.txt)
+**New in 3.4 · lighter BC4 masks and in-place mod optimization** — consecutive skin draws and pure-skin toggles coalesce into one hook span, shine masks default to half-resolution single-channel linear `BC4_UNORM` (2048px cap, preserving aspect ratio), and panel name pictures use `BC7_UNORM` block compression while skin-detail normals keep full native resolution. For mods connected with earlier versions, click **Optimize existing hook** at the bottom of tab 1, or **Scan Mods folder…** in the header (`--optimize`) to inspect a preview table of your `Mods` folder and upgrade selected mods in one go. [Illustrated page](Docs/Guide/EN/14_Optimize.png) · [3.4 notes (Korean)](Docs/3.4버전_변경점.txt)
 
 **New in 3.3 · several textures at once** — mods whose skin is split across textures (upper and lower body, say) are connected in one go. Textures that look like skin start checked, and the editor has a tab for each texture. Mods whose color key swaps the normal map get skin detail too. [Illustrated page](Docs/Guide/EN/13_MultiTexture.png) · [3.3 notes (Korean)](Docs/3.3버전_변경점.txt)
 
@@ -49,6 +49,6 @@ When you choose skin detail, the toolkit automatically unchecks parts without an
 - **In game.** Press F10, click the character's name in the panel's **Apply to** row and change the look: only that character keeps it. It is saved in the ZZMI user settings (`d3dx_user.ini`), so renaming or moving the mod folder, or wiping the settings with **Ctrl + Alt + F10**, returns it to the shared look.
 - Opening a folder that holds several mods still gives each mod its own look. The name field then starts as that folder's name, so change it.
 
-The toolkit saves shine masks as single-channel linear **BC4_UNORM** DDS files (2048px cap by default, preserving aspect ratio) and detail normals as **linear BC7**, preserving linear coverage when migrating older BC7 sRGB masks.
+The toolkit saves shine masks as single-channel linear **BC4_UNORM** DDS files (half-resolution by default, 2048px cap, preserving aspect ratio), panel name pictures as **linear BC7**, and detail normals at full native resolution as **linear BC7**, preserving linear coverage when migrating older BC7 sRGB masks.
 
-[Full guide · all tools, manual INI setup, command-line examples and all fourteen illustrated pages](Docs/Details_EN.md)
+[Full guide · all tools, manual INI setup, command-line examples and all fifteen illustrated pages](Docs/Details_EN.md)
